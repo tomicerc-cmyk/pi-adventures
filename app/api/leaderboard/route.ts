@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase/server"
+
+export const dynamic = "force-dynamic"
+export const revalidate = 0
 import {
   checkLeaderboardTable,
   getMissingSupabaseEnvVars,
@@ -54,6 +57,47 @@ async function fetchTopLeaderboard(supabase: ReturnType<typeof createServerClien
   return result
 }
 
+type ExistingRow = { id: string; score: number; best_time: number | null; pi_username?: string | null }
+
+async function findExistingLeaderboardRow(
+  supabase: ReturnType<typeof createServerClient>,
+  lookupKey: string,
+  piUsername: string | undefined,
+  playerName: string
+): Promise<ExistingRow | null> {
+  const { data: byUsername, error: e1 } = await supabase
+    .from("leaderboard")
+    .select("id, score, best_time, pi_username")
+    .eq("pi_username", lookupKey)
+    .maybeSingle()
+
+  if (e1 && e1.code !== "PGRST116") {
+    console.error("[Leaderboard] Lookup by pi_username failed:", e1.message)
+    return null
+  }
+  if (byUsername) return byUsername as ExistingRow
+
+  if (piUsername) {
+    const { data: byPiName, error: e2 } = await supabase
+      .from("leaderboard")
+      .select("id, score, best_time, pi_username")
+      .eq("player_name", piUsername)
+      .maybeSingle()
+    if (!e2 && byPiName) return byPiName as ExistingRow
+  }
+
+  const { data: byPlayerName, error: e3 } = await supabase
+    .from("leaderboard")
+    .select("id, score, best_time, pi_username")
+    .eq("player_name", playerName)
+    .maybeSingle()
+
+  if (e3 && e3.code !== "PGRST116") {
+    console.error("[Leaderboard] Lookup by player_name failed:", e3.message)
+  }
+  return (byPlayerName as ExistingRow | null) ?? null
+}
+
 // POST: Submit a game result — keeps best score per player
 export async function POST(request: Request) {
   if (getMissingSupabaseEnvVars().length > 0) {
@@ -78,21 +122,12 @@ export async function POST(request: Request) {
     const displayName = (piUsername || playerName).trim()
     let isNewHighScore = false
     let isNewBestTime = false
+    let action: "insert" | "update" | "unchanged" = "unchanged"
+    let previousScore: number | null = null
     const now = new Date().toISOString()
 
-    const { data: existing, error: lookupError } = await supabase
-      .from("leaderboard")
-      .select("id, score, best_time")
-      .eq("pi_username", lookupKey)
-      .maybeSingle()
-
-    if (lookupError) {
-      console.error("[Leaderboard] Player lookup failed:", lookupError.message, lookupError.code)
-      return NextResponse.json(
-        { error: "Failed to read player record", debug: lookupError.message },
-        { status: 500 }
-      )
-    }
+    const existing = await findExistingLeaderboardRow(supabase, lookupKey, piUsername, playerName)
+    previousScore = existing?.score ?? null
 
     const heroPayload = selectedHero ? { selected_hero: selectedHero } : {}
 
@@ -103,10 +138,12 @@ export async function POST(request: Request) {
 
       if (isBetterScore) {
         isNewHighScore = true
+        action = "update"
         const updatePayload = {
           score,
           best_time: gameTime ?? null,
           player_name: displayName,
+          pi_username: lookupKey,
           created_at: now,
           ...heroPayload,
         }
@@ -132,8 +169,12 @@ export async function POST(request: Request) {
             { status: 500 }
           )
         }
+        console.log(
+          `[Leaderboard] Score updated: ${existing.score} → ${score} (pi_username=${lookupKey})`
+        )
       } else if (isSameScoreFasterTime) {
         isNewBestTime = true
+        action = "update"
         let { error: updateError } = await supabase
           .from("leaderboard")
           .update({
@@ -158,9 +199,15 @@ export async function POST(request: Request) {
             { status: 500 }
           )
         }
+        console.log(`[Leaderboard] Best time updated for score ${score} (pi_username=${lookupKey})`)
+      } else {
+        console.log(
+          `[Leaderboard] Score unchanged: ${score} (best ${existing.score}, pi_username=${lookupKey})`
+        )
       }
     } else {
       isNewHighScore = true
+      action = "insert"
       const insertPayload = {
         player_name: displayName,
         pi_username: lookupKey,
@@ -189,6 +236,7 @@ export async function POST(request: Request) {
           { status: 500 }
         )
       }
+      console.log(`[Leaderboard] Score saved (new player): ${score} (pi_username=${lookupKey})`)
     }
 
     // game_stats (non-blocking for leaderboard response)
@@ -254,9 +302,17 @@ export async function POST(request: Request) {
       )
     }
 
+    console.log(
+      `[Leaderboard] Supabase fetch success after save: ${(freshLeaderboard || []).length} entries`
+    )
+
     return NextResponse.json(
       {
         success: true,
+        action,
+        previousScore,
+        savedScore: score,
+        scoreUpdated: action === "update" || action === "insert",
         isNewHighScore,
         isNewBestTime,
         leaderboard: freshLeaderboard || [],
@@ -298,12 +354,14 @@ export async function GET(request: Request) {
     const { data, error } = await fetchTopLeaderboard(supabase, limit)
 
     if (error) {
-      console.error("[Leaderboard] Fetch error:", error.message, error.code)
+      console.error("[Leaderboard] Supabase fetch failure:", error.message, error.code)
       return NextResponse.json(
         { error: "Failed to fetch leaderboard", debug: error.message },
         { status: 500 }
       )
     }
+
+    console.log(`[Leaderboard] Supabase fetch success (GET): ${(data || []).length} entries`)
 
     return NextResponse.json(
       { leaderboard: data || [] },

@@ -7,6 +7,7 @@ import Script from "next/script"
 import { usePiAuth, ENTRY_FEE_AMOUNT, PAYOUT_AMOUNT, WIN_THRESHOLD, type PaymentStatus } from "@/hooks/use-pi-auth"
 import { PiAdventuresStartScreen } from "@/components/pi-adventures-start-screen"
 import { PiAdventuresCountdown } from "@/components/pi-adventures-countdown"
+import { mergePlayerBestIntoLeaderboard } from "@/lib/leaderboard-merge"
 
 // Helper to convert buffer to WAV data URL
 function bufferToWavUrl(buffer: Float32Array, sampleRate: number): string {
@@ -476,6 +477,7 @@ class GameAudioManager {
   private lastCoinTime = 0
   private currentMusicRate = 1.0
   private musicSoundId: number | null = null
+  private paymentFadeTimeout: ReturnType<typeof setTimeout> | null = null
 
   initialize() {
     if (this.isInitialized) return
@@ -631,15 +633,57 @@ class GameAudioManager {
   playGameplayMusic() {
     this.initialize()
     if (this.isMuted || !this.sounds.gameplay) return
-    if (this.sounds.gameplay.playing()) return
-    this.sounds.gameplay.volume(this.musicVolume)
+    if (this.sounds.gameplay.playing()) {
+      const id = this.musicSoundId ?? undefined
+      this.sounds.gameplay.fade(this.sounds.gameplay.volume() as number, this.musicVolume, 600, id)
+      return
+    }
+    this.sounds.gameplay.volume(0)
     this.musicSoundId = this.sounds.gameplay.play() ?? null
+    if (this.musicSoundId != null) {
+      this.sounds.gameplay.fade(0, this.musicVolume, 700, this.musicSoundId)
+    }
   }
 
   stopGameplayMusic() {
+    if (this.paymentFadeTimeout) {
+      clearTimeout(this.paymentFadeTimeout)
+      this.paymentFadeTimeout = null
+    }
     if (this.sounds.gameplay) {
       this.sounds.gameplay.stop()
+      this.musicSoundId = null
     }
+  }
+
+  /** Smooth fade for Pi payment sheet — keeps countdown/GO SFX clear */
+  fadeOutMusicForPayment(): Promise<void> {
+    this.initialize()
+    return new Promise((resolve) => {
+      if (this.paymentFadeTimeout) {
+        clearTimeout(this.paymentFadeTimeout)
+        this.paymentFadeTimeout = null
+      }
+
+      if (this.isMuted || !this.sounds.gameplay?.playing()) {
+        this.stopGameplayMusic()
+        resolve()
+        return
+      }
+
+      const sound = this.sounds.gameplay
+      const id = this.musicSoundId ?? sound.play()
+      const currentVol =
+        typeof sound.volume() === "number" ? (sound.volume() as number) : this.musicVolume
+
+      sound.fade(currentVol, 0, 500, id)
+      this.paymentFadeTimeout = setTimeout(() => {
+        sound.stop(id)
+        this.musicSoundId = null
+        this.paymentFadeTimeout = null
+        resolve()
+      }, 520)
+    })
   }
 
   playClick() {
@@ -1015,19 +1059,30 @@ interface GameStats {
   best_streak: number
 }
 
-// Fetch leaderboard from Supabase (real data only)
+// Fetch leaderboard from Supabase (real data only — never cached)
 async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
   try {
-    const res = await fetch(`/api/leaderboard?limit=10&t=${Date.now()}`, { cache: "no-store" })
+    const res = await fetch(`/api/leaderboard?limit=10&_=${Date.now()}`, {
+      cache: "no-store",
+      headers: { "Cache-Control": "no-cache", Pragma: "no-cache" },
+    })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) {
-      console.error("[Leaderboard] GET failed:", data.error ?? res.statusText)
+      console.error("[Leaderboard] Supabase fetch failure (client):", data.error ?? res.statusText)
       if (data.debug) console.error("[Leaderboard]", data.debug)
       return []
     }
-    return mapLeaderboardRows(data.leaderboard || [])
+    const rows = mapLeaderboardRows(data.leaderboard || [])
+    console.log(`[Leaderboard] Supabase fetch success (client): ${rows.length} entries`)
+    if (rows.length > 0) {
+      console.log(
+        "[Leaderboard] Top scores:",
+        rows.map((r) => `${r.pi_username ?? r.name}=${r.score}`).join(", ")
+      )
+    }
+    return rows
   } catch (err) {
-    console.error("[Leaderboard] GET network error:", err)
+    console.error("[Leaderboard] Supabase fetch failure (network):", err)
     return []
   }
 }
@@ -1039,29 +1094,49 @@ async function submitScore(
   score: number,
   gameTime: number,
   selectedHero: string
-): Promise<{ leaderboard: LeaderboardEntry[]; isNewHighScore: boolean }> {
+): Promise<{
+  leaderboard: LeaderboardEntry[]
+  isNewHighScore: boolean
+  scoreUpdated: boolean
+}> {
   try {
-    const res = await fetch("/api/leaderboard", {
+    const res = await fetch(`/api/leaderboard?_=${Date.now()}`, {
       method: "POST",
       cache: "no-store",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
+      },
       body: JSON.stringify({ playerName, piUsername, score, gameTime, selectedHero }),
     })
     const data = await res.json().catch(() => ({}))
 
     if (!res.ok) {
-      console.error("[Leaderboard] POST failed:", data.error ?? res.statusText)
+      console.error("[Leaderboard] Score save failed:", data.error ?? res.statusText)
       if (data.debug) console.error("[Leaderboard]", data.debug)
-      return { leaderboard: await fetchLeaderboard(), isNewHighScore: false }
+      return { leaderboard: await fetchLeaderboard(), isNewHighScore: false, scoreUpdated: false }
+    }
+
+    if (data.action === "insert") {
+      console.log(`[Leaderboard] Score saved: ${data.savedScore}`)
+    } else if (data.action === "update") {
+      console.log(`[Leaderboard] Score updated: ${data.previousScore ?? "?"} → ${data.savedScore}`)
+    } else {
+      console.log(`[Leaderboard] Score unchanged (still ${data.previousScore ?? data.savedScore})`)
     }
 
     const leaderboard =
       data.leaderboard?.length > 0 ? mapLeaderboardRows(data.leaderboard) : await fetchLeaderboard()
 
-    return { leaderboard, isNewHighScore: Boolean(data.isNewHighScore) }
+    return {
+      leaderboard,
+      isNewHighScore: Boolean(data.isNewHighScore),
+      scoreUpdated: Boolean(data.scoreUpdated),
+    }
   } catch (err) {
-    console.error("[Leaderboard] POST network error:", err)
-    return { leaderboard: await fetchLeaderboard(), isNewHighScore: false }
+    console.error("[Leaderboard] Score save network error:", err)
+    return { leaderboard: await fetchLeaderboard(), isNewHighScore: false, scoreUpdated: false }
   }
 }
 
@@ -1584,12 +1659,6 @@ function StartScreen({
   onPayEntryFee: () => Promise<void>
   leaderboard: LeaderboardEntry[]
 }) {
-  useEffect(() => {
-    if (soundEnabled) {
-      audioManager.playIntroMusic()
-    }
-  }, [soundEnabled, audioManager])
-
   return (
     <PiAdventuresStartScreen
       selectedCharacter={selectedCharacter}
@@ -1601,7 +1670,6 @@ function StartScreen({
       onPlayClick={onPayEntryFee}
       onPlaySound={() => {
         audioManager.playClick()
-        if (soundEnabled) audioManager.playIntroMusic()
       }}
       piUser={piUser}
       piIsLoading={piIsLoading}
@@ -2497,24 +2565,46 @@ export default function PiNetworkAdventures() {
     audioManagerRef.current = getAudioManager()
   }
   const audioManager = audioManagerRef.current
+  const leaderboardFetchGenRef = useRef(0)
 
-  useEffect(() => {
-    fetchLeaderboard().then(setLeaderboard)
+  const applyLeaderboard = useCallback((entries: LeaderboardEntry[], source: string, fetchGen: number) => {
+    if (fetchGen !== leaderboardFetchGenRef.current) {
+      console.log(
+        `[Leaderboard] Ignoring stale refresh from "${source}" (gen ${fetchGen} ≠ ${leaderboardFetchGenRef.current})`
+      )
+      return
+    }
+    setLeaderboard(entries)
+    console.log(`[Leaderboard] Leaderboard refreshed (${source})`)
   }, [])
 
-  // Live refresh on start screen and right after game over
-  useEffect(() => {
-    if (gameState === "start" || gameState === "gameover") {
-      fetchLeaderboard().then(setLeaderboard)
+  const refreshLeaderboardState = useCallback(
+    async (source: string): Promise<LeaderboardEntry[]> => {
+      const fetchGen = ++leaderboardFetchGenRef.current
+      console.log(`[Leaderboard] Fetching latest from Supabase (${source})…`)
+      const entries = await fetchLeaderboard()
+      applyLeaderboard(entries, source, fetchGen)
+      return entries
+    },
+    [applyLeaderboard]
+  )
 
-      if (gameState === "start") {
-        const refreshInterval = setInterval(() => {
-          fetchLeaderboard().then(setLeaderboard)
-        }, 5000)
-        return () => clearInterval(refreshInterval)
-      }
-    }
-  }, [gameState])
+  useEffect(() => {
+    void refreshLeaderboardState("initial-load")
+  }, [refreshLeaderboardState])
+
+  // Poll only on main menu — avoid racing game-over save with a stale GET
+  useEffect(() => {
+    if (gameState !== "start") return
+
+    void refreshLeaderboardState("main-menu-open")
+
+    const refreshInterval = setInterval(() => {
+      void refreshLeaderboardState("main-menu-poll")
+    }, 5000)
+
+    return () => clearInterval(refreshInterval)
+  }, [gameState, refreshLeaderboardState])
 
   // Fetch player stats when Pi user is authenticated
   useEffect(() => {
@@ -2525,15 +2615,39 @@ export default function PiNetworkAdventures() {
     }
   }, [piUser])
 
+  const isPaymentInProgress =
+    paymentStatus === "processing" || paymentStatus === "approved"
+  const hadPreGameCountdownRef = useRef(false)
+
   useEffect(() => {
     audioManager.setMuted(!soundEnabled)
     if (!soundEnabled) return
-    if (gameState === "start") {
+    if (gameState === "start" && !isPaymentInProgress) {
       audioManager.playIntroMusic()
     } else if (gameState === "gameover") {
       audioManager.stopGameplayMusic()
     }
-  }, [soundEnabled, gameState, audioManager])
+  }, [soundEnabled, gameState, audioManager, isPaymentInProgress])
+
+  // Gameplay music only after countdown reaches GO — not during payment or 5→0
+  useEffect(() => {
+    if (countdown !== null) {
+      hadPreGameCountdownRef.current = true
+    }
+  }, [countdown])
+
+  useEffect(() => {
+    if (
+      countdown !== null ||
+      gameState !== "playing" ||
+      !soundEnabled ||
+      !hadPreGameCountdownRef.current
+    ) {
+      return
+    }
+    hadPreGameCountdownRef.current = false
+    audioManager.playGameplayMusic()
+  }, [countdown, gameState, soundEnabled, audioManager])
 
   const [piDark, setPiDark] = useState<Enemy>({
     id: 1,
@@ -2782,11 +2896,9 @@ export default function PiNetworkAdventures() {
   const startGame = useCallback(() => {
     resetGame()
     setGameState("playing")
-    // Reset audio state and start music
     audioManager.resetCoinStreak()
     audioManager.resetMusicIntensity()
-    audioManager.playGameplayMusic()
-    // Start the countdown sequence (5 → 0)
+    audioManager.stopGameplayMusic()
     setCountdown(5)
   }, [resetGame, audioManager])
 
@@ -2819,12 +2931,18 @@ export default function PiNetworkAdventures() {
 
   // Handle entry fee payment before starting the game
   const handlePayEntryFee = useCallback(async () => {
-    const paymentSuccess = await createEntryPayment()
-    if (paymentSuccess) {
-      // Payment confirmed - start the game
-      startGame()
+    if (soundEnabled) {
+      await audioManager.fadeOutMusicForPayment()
     }
-  }, [createEntryPayment, startGame])
+
+    const paymentSuccess = await createEntryPayment()
+
+    if (paymentSuccess) {
+      startGame()
+    } else if (soundEnabled && gameState === "start") {
+      audioManager.playIntroMusic()
+    }
+  }, [createEntryPayment, startGame, soundEnabled, audioManager, gameState])
 
   const handleGameOver = useCallback(
     (finalScore: number, isWin: boolean) => {
@@ -2834,22 +2952,44 @@ export default function PiNetworkAdventures() {
       setGameState("gameover")
       audioManager.stopGameplayMusic()
 
-      // Save score to Supabase and refresh leaderboard immediately
       const piUsername = piUser?.username
       const displayName = piUsername || playerName || "Anonymous"
-      submitScore(displayName, piUsername, finalScore, endTime, selectedCharacter)
-        .then(({ leaderboard: updated, isNewHighScore: isNew }) => {
-          setLeaderboard(updated)
-          if (isNew) setIsNewHighScore(true)
-          if (piUsername) {
-            fetchGameStats(piUsername).then((stats) => {
-              if (stats) setGameStats(stats)
-            })
-          }
-        })
-        .finally(() => {
-          fetchLeaderboard().then(setLeaderboard)
-        })
+
+      void (async () => {
+        console.log(`[Leaderboard] Game over — saving score ${finalScore} for ${displayName}`)
+
+        leaderboardFetchGenRef.current += 1
+
+        const result = await submitScore(
+          displayName,
+          piUsername,
+          finalScore,
+          endTime,
+          selectedCharacter
+        )
+
+        let nextList = result.leaderboard
+        if (result.scoreUpdated || result.isNewHighScore) {
+          nextList = mergePlayerBestIntoLeaderboard(nextList, {
+            piUsername,
+            displayName,
+            score: finalScore,
+          })
+        }
+
+        leaderboardFetchGenRef.current += 1
+        setLeaderboard(nextList)
+        console.log("[Leaderboard] Leaderboard refreshed (game-over, post-save)")
+
+        if (result.isNewHighScore) setIsNewHighScore(true)
+
+        if (piUsername) {
+          const stats = await fetchGameStats(piUsername)
+          if (stats) setGameStats(stats)
+        }
+
+        await refreshLeaderboardState("game-over-confirm")
+      })()
 
       // Signal the win to the useEffect that handles async payout
       if (isWin) {
@@ -2857,7 +2997,7 @@ export default function PiNetworkAdventures() {
         setPendingWin(finalScore)
       }
     },
-    [playerName, audioManager, piUser, gameTime, selectedCharacter]
+    [playerName, audioManager, piUser, gameTime, selectedCharacter, refreshLeaderboardState]
   )
 
   // Effect: when pendingWin is set, execute the real async A2U payout
@@ -2887,7 +3027,8 @@ export default function PiNetworkAdventures() {
     if (soundEnabled) {
       audioManager.playAmbient()
     }
-  }, [resetGame, audioManager, soundEnabled])
+    void refreshLeaderboardState("return-main-menu")
+  }, [resetGame, audioManager, soundEnabled, refreshLeaderboardState])
 
   const toggleSound = useCallback(() => {
     setSoundEnabled((prev) => !prev)
