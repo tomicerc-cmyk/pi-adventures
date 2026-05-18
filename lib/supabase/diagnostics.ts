@@ -27,22 +27,16 @@ export async function checkLeaderboardTable(
   const msg = error.message?.toLowerCase() ?? ""
   if (
     error.code === "42P01" ||
+    error.code === "PGRST205" ||
     msg.includes("does not exist") ||
-    msg.includes("could not find the table")
+    msg.includes("could not find the table") ||
+    msg.includes("schema cache")
   ) {
     return {
       ok: false,
       message:
-        'Supabase table "leaderboard" was not found. Create it in the Supabase SQL editor, for example:\n' +
-        "  CREATE TABLE leaderboard (\n" +
-        "    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),\n" +
-        "    player_name text NOT NULL,\n" +
-        "    pi_username text UNIQUE,\n" +
-        "    score integer NOT NULL DEFAULT 0,\n" +
-        "    best_time integer,\n" +
-        "    selected_hero text,\n" +
-        "    created_at timestamptz DEFAULT now()\n" +
-        "  );",
+        'Supabase table "leaderboard" was not found.\n' +
+        "Expected columns: id (uuid), username (text, unique), score (int), created_at (timestamptz).",
     }
   }
 
@@ -50,7 +44,7 @@ export async function checkLeaderboardTable(
     return {
       ok: false,
       message:
-        'Cannot read table "leaderboard" (RLS or permissions). Allow SELECT/INSERT/UPDATE for the anon key or add appropriate RLS policies.',
+        'Cannot read table "leaderboard" (RLS or permissions). Run supabase/migrations/001_leaderboard.sql to enable public read/write policies.',
     }
   }
 

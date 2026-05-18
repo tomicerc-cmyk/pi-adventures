@@ -196,9 +196,11 @@ function ChallengeBanner() {
 function LiveLeaderboard({
   entries,
   currentUsername,
+  isLoading,
 }: {
   entries: LoginLeaderboardEntry[]
   currentUsername?: string
+  isLoading?: boolean
 }) {
   const medalIcons = ["🥇", "🥈", "🥉"]
 
@@ -222,7 +224,11 @@ function LiveLeaderboard({
           </div>
         </div>
 
-        {entries.length === 0 ? (
+        {isLoading ? (
+          <p className="text-center text-white/50 text-[10px] py-2.5 px-2 leading-snug animate-pulse">
+            Loading leaderboard…
+          </p>
+        ) : entries.length === 0 ? (
           <p className="text-center text-white/50 text-[10px] py-2.5 px-2 leading-snug">
             No scores yet — be the first legend!
           </p>
@@ -434,6 +440,7 @@ export interface PiAdventuresStartScreenProps {
   paymentStatus: PaymentStatus
   paymentError: string | null
   leaderboard: LoginLeaderboardEntry[]
+  leaderboardLoading?: boolean
 }
 
 export function PiAdventuresStartScreen({
@@ -453,6 +460,7 @@ export function PiAdventuresStartScreen({
   paymentStatus,
   paymentError,
   leaderboard,
+  leaderboardLoading = false,
 }: PiAdventuresStartScreenProps) {
   const [showRules, setShowRules] = useState(false)
   const isProcessingPayment = paymentStatus === "processing" || paymentStatus === "approved"
@@ -515,7 +523,11 @@ export function PiAdventuresStartScreen({
       >
         <HeroLogo />
         <ChallengeBanner />
-        <LiveLeaderboard entries={leaderboard} currentUsername={piUser?.username} />
+        <LiveLeaderboard
+          entries={leaderboard}
+          currentUsername={piUser?.username}
+          isLoading={leaderboardLoading}
+        />
         <PiStatusBar
           piUser={piUser}
           piIsLoading={piIsLoading}

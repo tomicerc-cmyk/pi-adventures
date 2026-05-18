@@ -1031,22 +1031,17 @@ interface LeaderboardEntry {
 function mapLeaderboardRows(
   rows: {
     id?: string
-    player_name: string
+    username: string
     score: number
     created_at: string
-    pi_username?: string
-    best_time?: number
-    selected_hero?: string
   }[]
 ): LeaderboardEntry[] {
   return rows.map((entry) => ({
     id: entry.id,
-    name: entry.player_name,
+    name: entry.username,
     score: entry.score,
     date: new Date(entry.created_at).toLocaleDateString(),
-    pi_username: entry.pi_username,
-    best_time: entry.best_time,
-    selected_hero: entry.selected_hero,
+    pi_username: entry.username,
   }))
 }
 
@@ -1640,6 +1635,7 @@ function StartScreen({
   paymentError,
   onPayEntryFee,
   leaderboard,
+  leaderboardLoading,
 }: {
   onStart: () => void
   selectedCharacter: Character
@@ -1658,6 +1654,7 @@ function StartScreen({
   paymentError: string | null
   onPayEntryFee: () => Promise<void>
   leaderboard: LeaderboardEntry[]
+  leaderboardLoading: boolean
 }) {
   return (
     <PiAdventuresStartScreen
@@ -1679,6 +1676,7 @@ function StartScreen({
       paymentStatus={paymentStatus}
       paymentError={paymentError}
       leaderboard={leaderboard}
+      leaderboardLoading={leaderboardLoading}
     />
   )
 }
@@ -2222,6 +2220,7 @@ function GameOverScreen({
   playerName,
   piUsername,
   leaderboard,
+  leaderboardLoading,
   gameStats,
   isNewHighScore,
   finalGameTime,
@@ -2235,6 +2234,7 @@ function GameOverScreen({
   playerName: string
   piUsername?: string
   leaderboard: LeaderboardEntry[]
+  leaderboardLoading: boolean
   gameStats: GameStats | null
   isNewHighScore: boolean
   finalGameTime: number
@@ -2427,7 +2427,9 @@ function GameOverScreen({
             <h3 className="text-yellow-400 text-sm font-bold uppercase tracking-widest">Global Top 10</h3>
             <Trophy className="w-5 h-5 text-yellow-400" />
           </div>
-          {leaderboard.length > 0 ? (
+          {leaderboardLoading ? (
+            <p className="text-slate-500 text-sm text-center py-4 animate-pulse">Loading leaderboard…</p>
+          ) : leaderboard.length > 0 ? (
             <div className="space-y-1.5">
               {leaderboard.slice(0, 10).map((entry, index) => {
                 const isCurrentPlayer =
@@ -2473,7 +2475,7 @@ function GameOverScreen({
               })}
             </div>
           ) : (
-            <p className="text-slate-500 text-sm text-center py-4">Loading leaderboard...</p>
+            <p className="text-slate-500 text-sm text-center py-4">No scores yet — be the first legend!</p>
           )}
           {playerRank > 10 && (
             <div className="mt-3 pt-3 border-t border-slate-700 text-center">
@@ -2536,6 +2538,7 @@ export default function PiNetworkAdventures() {
   const [isPlayerCollecting, setIsPlayerCollecting] = useState(false)
   const [playerName, setPlayerName] = useState("")
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
+  const [leaderboardLoading, setLeaderboardLoading] = useState(true)
   const [gameStats, setGameStats] = useState<GameStats | null>(null)
   const [isNewHighScore, setIsNewHighScore] = useState(false)
   const [countdown, setCountdown] = useState<number | null>(null) // null = off; 5→0 = pre-game countdown after payment
@@ -2581,10 +2584,17 @@ export default function PiNetworkAdventures() {
   const refreshLeaderboardState = useCallback(
     async (source: string): Promise<LeaderboardEntry[]> => {
       const fetchGen = ++leaderboardFetchGenRef.current
+      setLeaderboardLoading(true)
       console.log(`[Leaderboard] Fetching latest from Supabase (${source})…`)
-      const entries = await fetchLeaderboard()
-      applyLeaderboard(entries, source, fetchGen)
-      return entries
+      try {
+        const entries = await fetchLeaderboard()
+        applyLeaderboard(entries, source, fetchGen)
+        return entries
+      } finally {
+        if (fetchGen === leaderboardFetchGenRef.current) {
+          setLeaderboardLoading(false)
+        }
+      }
     },
     [applyLeaderboard]
   )
@@ -2979,6 +2989,7 @@ export default function PiNetworkAdventures() {
 
         leaderboardFetchGenRef.current += 1
         setLeaderboard(nextList)
+        setLeaderboardLoading(false)
         console.log("[Leaderboard] Leaderboard refreshed (game-over, post-save)")
 
         if (result.isNewHighScore) setIsNewHighScore(true)
@@ -3654,6 +3665,7 @@ export default function PiNetworkAdventures() {
           paymentError={paymentError}
           onPayEntryFee={handlePayEntryFee}
           leaderboard={leaderboard}
+          leaderboardLoading={leaderboardLoading}
         />
       )}
 
@@ -3711,6 +3723,7 @@ export default function PiNetworkAdventures() {
           playerName={playerName}
           piUsername={piUser?.username}
           leaderboard={leaderboard}
+          leaderboardLoading={leaderboardLoading}
           gameStats={gameStats}
           isNewHighScore={isNewHighScore}
           finalGameTime={finalGameTime}

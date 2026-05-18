@@ -13,19 +13,15 @@ export function mergePlayerBestIntoLeaderboard(
   entries: LeaderboardRow[],
   opts: { piUsername?: string; displayName: string; score: number }
 ): LeaderboardRow[] {
-  const key = opts.piUsername ?? opts.displayName
+  const username = (opts.piUsername ?? opts.displayName).trim()
   const idx = entries.findIndex(
-    (e) =>
-      (opts.piUsername != null && e.pi_username === opts.piUsername) ||
-      e.pi_username === key ||
-      e.name === opts.displayName ||
-      e.name === opts.piUsername
+    (e) => e.pi_username === username || e.name === username || e.name === opts.displayName
   )
 
   const row: LeaderboardRow = {
     id: idx >= 0 ? entries[idx].id : undefined,
-    name: opts.displayName,
-    pi_username: opts.piUsername ?? key,
+    name: username,
+    pi_username: username,
     score: opts.score,
     date: new Date().toLocaleDateString(),
     best_time: idx >= 0 ? entries[idx].best_time : undefined,
