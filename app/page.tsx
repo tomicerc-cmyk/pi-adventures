@@ -404,12 +404,12 @@ function generateDifficultyUpSound(): string {
   return bufferToWavUrl(buffer, sampleRate)
 }
 
-/** Cheerful child-friendly intro loop — royalty-free (procedural, major key) */
-function generateFantasyIntroMusic(): string {
+/** Start-screen loop: bright cartoon adventure (major key, bouncy 8-bit) */
+function generateStartScreenMusic(): string {
   if (typeof window === "undefined") return ""
 
   const sampleRate = 44100
-  const bpm = 120
+  const bpm = 132
   const beatsPerMeasure = 4
   const measuresInLoop = 8
   const secondsPerBeat = 60 / bpm
@@ -418,42 +418,73 @@ function generateFantasyIntroMusic(): string {
   const buffer = new Float32Array(numSamples)
 
   const notes: { [key: string]: number } = {
-    C4: 262, D4: 294, E4: 330, F4: 349, G4: 392, A4: 440, B4: 494, C5: 523, D5: 587, E5: 659, G5: 784,
-    C3: 131, G3: 196, E3: 165,
+    C4: 262, D4: 294, E4: 330, F4: 349, G4: 392, A4: 440, B4: 494,
+    C5: 523, D5: 587, E5: 659, F5: 698, G5: 784, A5: 880, B5: 988, C6: 1047,
+    C3: 131, G3: 196, E3: 165, F3: 175, A3: 220,
   }
 
-  const chordFreqs = [
-    ["C4", "E4", "G4", "C5"],
-    ["G3", "B4", "D4", "G4"],
-    ["A3", "C4", "E4", "A4"],
-    ["F3", "A3", "C4", "F4"],
+  const melody = [
+    "E5", "G5", "C6", "G5", "E5", "D5", "E5", "G5",
+    "A5", "G5", "E5", "D5", "C5", "D5", "E5", "G5",
+    "C6", "B5", "A5", "G5", "F5", "E5", "D5", "C5",
+    "G5", "E5", "C5", "D5", "E5", "G5", "A5", "B5",
+    "C6", "A5", "F5", "A5", "G5", "E5", "C5", "E5",
+    "G5", "A5", "B5", "C6", "G5", "E5", "D5", "C5",
+    "E5", "G5", "A5", "G5", "F5", "E5", "D5", "C5",
+    "G5", "B5", "D5", "G5", "C6", "G5", "E5", "C5",
   ]
 
-  const melody = ["C5", "E5", "G5", "C5", "G5", "E5", "D5", "C5"]
-  const beatDuration = secondsPerBeat
-  const eighth = beatDuration / 2
+  const bass = [
+    "C3", "", "G3", "", "C3", "", "E3", "",
+    "F3", "", "C3", "", "G3", "", "C3", "",
+    "C3", "", "E3", "", "G3", "", "C3", "",
+    "G3", "", "D3", "", "G3", "", "B3", "",
+    "C3", "", "G3", "", "A3", "", "E3", "",
+    "F3", "", "C3", "", "G3", "", "C3", "",
+    "C3", "", "E3", "", "G3", "", "C3", "",
+    "G3", "", "B3", "", "G3", "", "C3", "",
+  ]
+
+  const drums = [
+    1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0,
+    1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 0, 2, 0, 2, 0,
+    1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0,
+    1, 0, 0, 0, 2, 0, 0, 0, 1, 1, 2, 2, 1, 2, 1, 2,
+  ]
+
+  const sixteenth = secondsPerBeat / 4
 
   for (let i = 0; i < numSamples; i++) {
     const t = i / sampleRate
     let sample = 0
-    const measureIndex = Math.floor(t / (beatDuration * beatsPerMeasure)) % measuresInLoop
-    const chordSet = chordFreqs[measureIndex % 4]
+    const noteIndex = Math.floor(t / sixteenth)
+    const noteProgress = (t % sixteenth) / sixteenth
 
-    for (const noteName of chordSet) {
-      const freq = notes[noteName] || 262
-      sample += Math.sin(2 * Math.PI * freq * t) * 0.045
-      sample += Math.sin(2 * Math.PI * freq * 2 * t) * 0.012
+    const melodyNote = melody[noteIndex % melody.length]
+    if (melodyNote && notes[melodyNote]) {
+      const freq = notes[melodyNote]
+      const phase = (freq * t) % 1
+      const pulse = phase < 0.35 ? 1 : -1
+      const melEnv = noteProgress < 0.04 ? noteProgress / 0.04 : Math.exp(-2.8 * (noteProgress - 0.04))
+      sample += pulse * 0.14 * melEnv
     }
 
-    const melIdx = Math.floor(t / eighth) % melody.length
-    const melNote = notes[melody[melIdx]] || 523
-    const melEnv = Math.exp(-4 * ((t % eighth) / eighth))
-    sample += Math.sin(2 * Math.PI * melNote * t) * 0.055 * melEnv
+    const bassNote = bass[noteIndex % bass.length]
+    if (bassNote && notes[bassNote]) {
+      const freq = notes[bassNote]
+      const phase = (freq * t) % 1
+      sample += (2 * phase - 1) * 0.09 * Math.exp(-2.2 * noteProgress)
+    }
 
-    const sparkle = Math.sin(2 * Math.PI * 12 * t) * 0.008 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 2 * t))
-    sample += sparkle
+    const drumHit = drums[noteIndex % drums.length]
+    if (drumHit === 1 && noteProgress < 0.14) {
+      const kickFreq = 70 * Math.exp(-noteProgress * 28)
+      sample += Math.sin(2 * Math.PI * kickFreq * t) * 0.16 * Math.exp(-noteProgress * 18)
+    } else if (drumHit === 2 && noteProgress < 0.1) {
+      sample += (Math.random() - 0.5) * 0.11 * Math.exp(-noteProgress * 28)
+    }
 
-    buffer[i] = Math.max(-1, Math.min(1, sample * 0.5))
+    buffer[i] = Math.max(-1, Math.min(1, sample * 0.62))
   }
 
   return bufferToWavUrl(buffer, sampleRate)
@@ -485,20 +516,13 @@ class GameAudioManager {
     this.generatedUrls.thunder = generateThunderSound()
     this.generatedUrls.difficultyUp = generateDifficultyUpSound()
     this.generatedUrls.gameplay = generate8BitMusic()
-    this.generatedUrls.intro = generateFantasyIntroMusic()
+    this.generatedUrls.intro = generateStartScreenMusic()
 
     this.sounds.intro = new Howl({
       src: [this.generatedUrls.intro],
       loop: true,
       volume: 0,
       format: ["wav"],
-    })
-
-    this.sounds.ambient = new Howl({
-      src: ["https://cdn.pixabay.com/audio/2024/11/29/audio_5e8dc71848.mp3"],
-      loop: true,
-      volume: this.musicVolume,
-      html5: true,
     })
 
     this.sounds.gameplay = new Howl({
@@ -599,11 +623,17 @@ class GameAudioManager {
   playIntroMusic() {
     this.initialize()
     if (this.isMuted || !this.sounds.intro) return
-    if (this.sounds.intro.playing()) return
+    if (this.sounds.gameplay?.playing()) {
+      this.sounds.gameplay.stop()
+    }
+    if (this.sounds.intro.playing()) {
+      this.sounds.intro.stop()
+      this.introSoundId = null
+    }
     this.sounds.intro.volume(0)
     this.introSoundId = this.sounds.intro.play()
     if (this.introSoundId != null) {
-      this.sounds.intro.fade(0, this.musicVolume, 2500, this.introSoundId)
+      this.sounds.intro.fade(0, this.musicVolume, 1200, this.introSoundId)
     }
   }
 
@@ -631,9 +661,6 @@ class GameAudioManager {
   playGameplayMusic() {
     this.initialize()
     this.stopIntroMusic()
-    if (this.sounds.ambient?.playing()) {
-      this.sounds.ambient.stop()
-    }
     if (!this.isMuted && this.sounds.gameplay && !this.sounds.gameplay.playing()) {
       this.sounds.gameplay.play()
     }
@@ -757,7 +784,6 @@ class GameAudioManager {
     if (muted) {
       this.stopIntroMusic()
       this.stopGameplayMusic()
-      if (this.sounds.ambient) this.sounds.ambient.stop()
     }
   }
 
@@ -889,26 +915,26 @@ function getDifficultyParams(score: number) {
   }
 }
 
-/** Bullet count & speed by score — visuals unchanged, shooting only */
-function getShootingParams(score: number, enemyId: 1 | 2, doubleShotEnemy: 1 | 2) {
-  let bulletCount = 1
-  let speedMultiplier = 1
+type EnemyShotStyle = "normal" | "side" | "straight"
 
+/** Bullet count & trajectory by score — one bullet per enemy until tier 3 */
+function getShootingParams(score: number, enemyId: 1 | 2, patternEnemy: 1 | 2) {
   if (score < 25) {
-    bulletCount = 1
-    speedMultiplier = 1
-  } else if (score < 50) {
-    bulletCount = doubleShotEnemy === enemyId ? 2 : 1
-    speedMultiplier = 1
-  } else if (score < 75) {
-    bulletCount = doubleShotEnemy === enemyId ? 2 : 1
-    speedMultiplier = 1.12
-  } else {
-    bulletCount = 2
-    speedMultiplier = 1.22
+    return { bulletCount: 1, shotStyle: "normal" as EnemyShotStyle }
   }
-
-  return { bulletCount, speedMultiplier }
+  if (score < 50) {
+    return {
+      bulletCount: 1,
+      shotStyle: (enemyId === patternEnemy ? "side" : "straight") as EnemyShotStyle,
+    }
+  }
+  if (score < 75) {
+    return {
+      bulletCount: enemyId === patternEnemy ? 2 : 1,
+      shotStyle: "normal" as EnemyShotStyle,
+    }
+  }
+  return { bulletCount: 2, shotStyle: "normal" as EnemyShotStyle }
 }
 
 function buildProjectileVolley(
@@ -917,21 +943,24 @@ function buildProjectileVolley(
   originX: number,
   type: "green_orb" | "red_spike",
   baseSpeedY: number,
-  params: ReturnType<typeof getDifficultyParams>,
   playerX: number,
-  idSeed: number
+  idSeed: number,
+  shotStyle: EnemyShotStyle
 ): Projectile[] {
-  const useDiagonal = Math.random() < params.diagonalChance
   const projectiles: Projectile[] = []
+  const playerDir = playerX > originX ? 1 : -1
 
   for (let i = 0; i < bulletCount; i++) {
-    let spreadX = (Math.random() - 0.5) * (bulletCount === 2 ? 0.18 : 0.22)
-    if (useDiagonal) {
-      const playerDir = playerX > originX ? 1 : -1
-      spreadX = playerDir * (params.aimStrength + Math.random() * 0.1)
-    }
-    if (bulletCount === 2) {
-      spreadX += i === 0 ? -0.2 : 0.2
+    let spreadX: number
+
+    if (shotStyle === "straight") {
+      spreadX = (Math.random() - 0.5) * 0.06
+    } else if (shotStyle === "side") {
+      spreadX = playerDir * (0.32 + Math.random() * 0.14)
+    } else if (bulletCount === 2) {
+      spreadX = (i === 0 ? -0.2 : 0.2) + (Math.random() - 0.5) * 0.08
+    } else {
+      spreadX = (Math.random() - 0.5) * 0.22
     }
 
     projectiles.push({
@@ -1228,7 +1257,7 @@ function EnemySprite({ enemy, side }: { enemy: Enemy; side: "left" | "right" }) 
         top: "12px",
         transition: "left 0.1s linear",
         // Idle floating animation
-        animation: enemy.isShooting ? "none" : `enemyFloat 2s ease-in-out infinite, enemySway 3s ease-in-out infinite`,
+        animation: enemy.isShooting ? "none" : "enemyFloat 2s ease-in-out infinite",
         animationDelay: floatDelay,
       }}
     >
@@ -2942,16 +2971,16 @@ export default function PiNetworkAdventures() {
           const score = scoreRef.current
           const params = getDifficultyParams(score)
           const shootParams = getShootingParams(score, 1, alternateDoubleEnemyRef.current)
-          const baseSpeedY = 0.3 * params.speedMultiplier * shootParams.speedMultiplier
+          const baseSpeedY = 0.3 * params.speedMultiplier
           const volley = buildProjectileVolley(
             1,
             shootParams.bulletCount,
             piDarkXRef.current,
             "green_orb",
             baseSpeedY,
-            params,
             lastPlayerXRef.current,
-            Date.now()
+            Date.now(),
+            shootParams.shotStyle
           )
           enemyActiveShotsRef.current[1] += volley.length
           setProjectiles((prev) => [...prev, ...volley])
@@ -2988,21 +3017,17 @@ export default function PiNetworkAdventures() {
 
             const score = scoreRef.current
             const params = getDifficultyParams(score)
-            const banditParams = {
-              ...params,
-              diagonalChance: Math.min(0.38, params.diagonalChance * 1.15),
-            }
             const shootParams = getShootingParams(score, 2, alternateDoubleEnemyRef.current)
-            const baseSpeedY = 0.32 * params.speedMultiplier * shootParams.speedMultiplier
+            const baseSpeedY = 0.32 * params.speedMultiplier
             const volley = buildProjectileVolley(
               2,
               shootParams.bulletCount,
               piBanditXRef.current,
               "red_spike",
               baseSpeedY,
-              banditParams,
               lastPlayerXRef.current,
-              Date.now() + 100
+              Date.now() + 100,
+              shootParams.shotStyle
             )
             enemyActiveShotsRef.current[2] += volley.length
             setProjectiles((prev) => [...prev, ...volley])
@@ -3237,7 +3262,7 @@ export default function PiNetworkAdventures() {
       {/* Pi Network SDK - must be loaded before authentication */}
       <Script src="https://sdk.minepi.com/pi-sdk.js" strategy="beforeInteractive" />
 
-      <div className="w-full h-screen max-w-md mx-auto overflow-hidden select-none" style={{ touchAction: "none" }}>
+      <div className="game-app-root select-none" style={{ touchAction: "none" }}>
         <style jsx global>{`
         @keyframes float {
           0%,
@@ -3268,12 +3293,8 @@ export default function PiNetworkAdventures() {
           }
         }
         @keyframes enemyFloat {
-          0%, 100% { transform: translateY(0); }
-          50% { transform: translateY(-4px); }
-        }
-        @keyframes enemySway {
-          0%, 100% { margin-left: 0; }
-          50% { margin-left: 3px; }
+          0%, 100% { transform: translate(0, 0); }
+          50% { transform: translate(2px, -4px); }
         }
         @keyframes enemyBreathe {
           0%, 100% { transform: scale(1); }

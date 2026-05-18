@@ -119,9 +119,41 @@
   * {
     @apply border-border outline-ring/50;
   }
-  body {
-    @apply bg-background text-foreground;
+  html {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
   }
+  body {
+    @apply text-foreground;
+    min-height: 100%;
+    min-height: 100dvh;
+    width: 100%;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    /* Match game shell — avoids white sliver if viewport is 1px wider than content */
+    background: #0f172a;
+  }
+}
+
+/* Full-viewport game shell — edge-to-edge on mobile */
+.game-app-root {
+  position: fixed;
+  inset: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+  background: #0f172a;
 }
 
 /* PI ADVENTURES — fantasy login screen animations */
@@ -386,7 +418,7 @@
     transform: translate(0, 0) scale(1);
   }
   50% {
-    transform: translate(2%, -1%) scale(1.02);
+    transform: translate(1%, -0.5%) scale(1.01);
   }
 }
 
