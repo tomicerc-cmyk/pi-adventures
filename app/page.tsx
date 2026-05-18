@@ -880,11 +880,35 @@ function buildProjectileVolley(
 }
 
 interface LeaderboardEntry {
+  id?: string
   name: string
   score: number
   date: string
   pi_username?: string
   best_time?: number
+  selected_hero?: string
+}
+
+function mapLeaderboardRows(
+  rows: {
+    id?: string
+    player_name: string
+    score: number
+    created_at: string
+    pi_username?: string
+    best_time?: number
+    selected_hero?: string
+  }[]
+): LeaderboardEntry[] {
+  return rows.map((entry) => ({
+    id: entry.id,
+    name: entry.player_name,
+    score: entry.score,
+    date: new Date(entry.created_at).toLocaleDateString(),
+    pi_username: entry.pi_username,
+    best_time: entry.best_time,
+    selected_hero: entry.selected_hero,
+  }))
 }
 
 interface GameStats {
@@ -896,51 +920,53 @@ interface GameStats {
   best_streak: number
 }
 
-// Fetch leaderboard from Supabase
+// Fetch leaderboard from Supabase (real data only)
 async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
   try {
-    const res = await fetch("/api/leaderboard?limit=10")
-    if (!res.ok) return []
-    const data = await res.json()
-    return (data.leaderboard || []).map((entry: { player_name: string; score: number; created_at: string; pi_username?: string; best_time?: number }) => ({
-      name: entry.player_name,
-      score: entry.score,
-      date: new Date(entry.created_at).toLocaleDateString(),
-      pi_username: entry.pi_username,
-      best_time: entry.best_time,
-    }))
-  } catch {
+    const res = await fetch(`/api/leaderboard?limit=10&t=${Date.now()}`, { cache: "no-store" })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      console.error("[Leaderboard] GET failed:", data.error ?? res.statusText)
+      if (data.debug) console.error("[Leaderboard]", data.debug)
+      return []
+    }
+    return mapLeaderboardRows(data.leaderboard || [])
+  } catch (err) {
+    console.error("[Leaderboard] GET network error:", err)
     return []
   }
 }
 
-// Submit score to Supabase -- returns fresh leaderboard and whether it was a new high score
-async function submitScore(playerName: string, piUsername: string | undefined, score: number, gameTime: number): Promise<{ leaderboard: LeaderboardEntry[]; isNewHighScore: boolean }> {
+// Submit score to Supabase — returns fresh leaderboard and whether it was a new high score
+async function submitScore(
+  playerName: string,
+  piUsername: string | undefined,
+  score: number,
+  gameTime: number,
+  selectedHero: string
+): Promise<{ leaderboard: LeaderboardEntry[]; isNewHighScore: boolean }> {
   try {
     const res = await fetch("/api/leaderboard", {
       method: "POST",
+      cache: "no-store",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ playerName, piUsername, score, gameTime }),
+      body: JSON.stringify({ playerName, piUsername, score, gameTime, selectedHero }),
     })
-    const data = await res.json()
-    
-    // Use leaderboard from POST response (fresh data) or fallback to fetching
-    let leaderboard: LeaderboardEntry[] = []
-    if (data.leaderboard && data.leaderboard.length > 0) {
-      leaderboard = data.leaderboard.map((entry: { player_name: string; score: number; created_at: string; pi_username?: string; best_time?: number }) => ({
-        name: entry.player_name,
-        score: entry.score,
-        date: new Date(entry.created_at).toLocaleDateString(),
-        pi_username: entry.pi_username,
-        best_time: entry.best_time,
-      }))
-    } else {
-      leaderboard = await fetchLeaderboard()
+    const data = await res.json().catch(() => ({}))
+
+    if (!res.ok) {
+      console.error("[Leaderboard] POST failed:", data.error ?? res.statusText)
+      if (data.debug) console.error("[Leaderboard]", data.debug)
+      return { leaderboard: await fetchLeaderboard(), isNewHighScore: false }
     }
-    
-    return { leaderboard, isNewHighScore: data.isNewHighScore || false }
-  } catch {
-    return { leaderboard: [], isNewHighScore: false }
+
+    const leaderboard =
+      data.leaderboard?.length > 0 ? mapLeaderboardRows(data.leaderboard) : await fetchLeaderboard()
+
+    return { leaderboard, isNewHighScore: Boolean(data.isNewHighScore) }
+  } catch (err) {
+    console.error("[Leaderboard] POST network error:", err)
+    return { leaderboard: await fetchLeaderboard(), isNewHighScore: false }
   }
 }
 
@@ -2031,6 +2057,7 @@ function GameOverScreen({
   score,
   character,
   playerName,
+  piUsername,
   leaderboard,
   gameStats,
   isNewHighScore,
@@ -2043,6 +2070,7 @@ function GameOverScreen({
   score: number
   character: Character
   playerName: string
+  piUsername?: string
   leaderboard: LeaderboardEntry[]
   gameStats: GameStats | null
   isNewHighScore: boolean
@@ -2239,12 +2267,15 @@ function GameOverScreen({
           {leaderboard.length > 0 ? (
             <div className="space-y-1.5">
               {leaderboard.slice(0, 10).map((entry, index) => {
-                const isCurrentPlayer = entry.name === playerName || entry.pi_username === playerName
+                const isCurrentPlayer =
+                  (piUsername && entry.pi_username === piUsername) ||
+                  entry.name === playerName ||
+                  entry.pi_username === playerName
                 const medalIcons = ["\u{1F947}", "\u{1F948}", "\u{1F949}"]
 
                 return (
                   <div
-                    key={index}
+                    key={entry.id ?? `${entry.pi_username ?? entry.name}-${index}`}
                     className={`flex items-center justify-between px-3 py-2 rounded-lg transition-all ${
                       isCurrentPlayer
                         ? "bg-yellow-500/15 border border-yellow-500/40 shadow-[0_0_12px_rgba(250,204,21,0.15)]"
@@ -2376,18 +2407,17 @@ export default function PiNetworkAdventures() {
     fetchLeaderboard().then(setLeaderboard)
   }, [])
 
-  // Refresh leaderboard when returning to main menu or periodically
+  // Live refresh on start screen and right after game over
   useEffect(() => {
-    if (gameState === "start") {
-      // Refresh leaderboard when on start screen
+    if (gameState === "start" || gameState === "gameover") {
       fetchLeaderboard().then(setLeaderboard)
-      
-      // Refresh every 5 seconds while on start screen
-      const refreshInterval = setInterval(() => {
-        fetchLeaderboard().then(setLeaderboard)
-      }, 5000)
-      
-      return () => clearInterval(refreshInterval)
+
+      if (gameState === "start") {
+        const refreshInterval = setInterval(() => {
+          fetchLeaderboard().then(setLeaderboard)
+        }, 5000)
+        return () => clearInterval(refreshInterval)
+      }
     }
   }, [gameState])
 
@@ -2699,18 +2729,22 @@ export default function PiNetworkAdventures() {
       setGameState("gameover")
       audioManager.stopGameplayMusic()
 
-      // Submit score to Supabase asynchronously with game time
+      // Save score to Supabase and refresh leaderboard immediately
       const piUsername = piUser?.username
-      submitScore(playerName || "Anonymous", piUsername, finalScore, endTime).then(({ leaderboard: updated, isNewHighScore: isNew }) => {
-        if (updated.length > 0) setLeaderboard(updated)
-        if (isNew) setIsNewHighScore(true)
-        // Refresh game stats
-        if (piUsername) {
-          fetchGameStats(piUsername).then((stats) => {
-            if (stats) setGameStats(stats)
-          })
-        }
-      })
+      const displayName = piUsername || playerName || "Anonymous"
+      submitScore(displayName, piUsername, finalScore, endTime, selectedCharacter)
+        .then(({ leaderboard: updated, isNewHighScore: isNew }) => {
+          setLeaderboard(updated)
+          if (isNew) setIsNewHighScore(true)
+          if (piUsername) {
+            fetchGameStats(piUsername).then((stats) => {
+              if (stats) setGameStats(stats)
+            })
+          }
+        })
+        .finally(() => {
+          fetchLeaderboard().then(setLeaderboard)
+        })
 
       // Signal the win to the useEffect that handles async payout
       if (isWin) {
@@ -2718,7 +2752,7 @@ export default function PiNetworkAdventures() {
         setPendingWin(finalScore)
       }
     },
-    [playerName, audioManager, piUser, gameTime]
+    [playerName, audioManager, piUser, gameTime, selectedCharacter]
   )
 
   // Effect: when pendingWin is set, execute the real async A2U payout
@@ -3429,6 +3463,7 @@ export default function PiNetworkAdventures() {
           score={score}
           character={selectedCharacter}
           playerName={playerName}
+          piUsername={piUser?.username}
           leaderboard={leaderboard}
           gameStats={gameStats}
           isNewHighScore={isNewHighScore}

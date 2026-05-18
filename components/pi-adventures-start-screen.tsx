@@ -8,6 +8,7 @@ import { RulesOverlay } from "@/components/pi-adventures-rules-overlay"
 export type LoginCharacter = "pibob" | "pilily" | "pimimi"
 
 export interface LoginLeaderboardEntry {
+  id?: string
   name: string
   score: number
   date: string
@@ -232,7 +233,7 @@ function LiveLeaderboard({
               const isYou = currentUsername && entry.pi_username === currentUsername
               return (
                 <div
-                  key={`${displayName}-${idx}`}
+                  key={entry.id ?? `${displayName}-${idx}`}
                   className={`flex items-center justify-between px-2 py-1 rounded-md ${
                     isYou ? "bg-yellow-500/15 border border-yellow-400/30" : "bg-slate-900/30"
                   }`}
