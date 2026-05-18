@@ -450,6 +450,119 @@
   animation: login-ambient-drift 18s ease-in-out infinite;
 }
 
+@keyframes countdown-rays {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.04);
+  }
+}
+
+@keyframes countdown-hero-glow {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes countdown-hero-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes countdown-ring {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.06) rotate(3deg);
+    opacity: 1;
+  }
+}
+
+@keyframes countdown-number-pop {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.5;
+  }
+  55% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes countdown-ready {
+  0%,
+  100% {
+    opacity: 0.85;
+    letter-spacing: 0.18em;
+  }
+  50% {
+    opacity: 1;
+    letter-spacing: 0.24em;
+  }
+}
+
+@keyframes countdown-sparkle {
+  0%,
+  100% {
+    opacity: 0.2;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.4);
+  }
+}
+
+.animate-countdown-rays {
+  animation: countdown-rays 4s ease-in-out infinite;
+}
+
+.animate-countdown-hero-glow {
+  animation: countdown-hero-glow 2.2s ease-in-out infinite;
+}
+
+.animate-countdown-hero-bob {
+  animation: countdown-hero-bob 2s ease-in-out infinite;
+}
+
+.animate-countdown-ring {
+  animation: countdown-ring 3s ease-in-out infinite;
+}
+
+.animate-countdown-number-pop {
+  animation: countdown-number-pop 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-countdown-ready {
+  animation: countdown-ready 2.5s ease-in-out infinite;
+}
+
+.animate-countdown-sparkle {
+  animation: countdown-sparkle 2s ease-in-out infinite;
+}
+
 @keyframes difficulty-flash {
   0% {
     opacity: 0;

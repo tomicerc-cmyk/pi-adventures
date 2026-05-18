@@ -6,6 +6,7 @@ import { Howl, Howler } from "howler"
 import Script from "next/script"
 import { usePiAuth, ENTRY_FEE_AMOUNT, PAYOUT_AMOUNT, WIN_THRESHOLD, type PaymentStatus } from "@/hooks/use-pi-auth"
 import { PiAdventuresStartScreen } from "@/components/pi-adventures-start-screen"
+import { PiAdventuresCountdown } from "@/components/pi-adventures-countdown"
 
 // Helper to convert buffer to WAV data URL
 function bufferToWavUrl(buffer: Float32Array, sampleRate: number): string {
@@ -404,92 +405,6 @@ function generateDifficultyUpSound(): string {
   return bufferToWavUrl(buffer, sampleRate)
 }
 
-/** Start-screen loop: bright cartoon adventure (major key, bouncy 8-bit) */
-function generateStartScreenMusic(): string {
-  if (typeof window === "undefined") return ""
-
-  const sampleRate = 44100
-  const bpm = 132
-  const beatsPerMeasure = 4
-  const measuresInLoop = 8
-  const secondsPerBeat = 60 / bpm
-  const duration = secondsPerBeat * beatsPerMeasure * measuresInLoop
-  const numSamples = Math.floor(sampleRate * duration)
-  const buffer = new Float32Array(numSamples)
-
-  const notes: { [key: string]: number } = {
-    C4: 262, D4: 294, E4: 330, F4: 349, G4: 392, A4: 440, B4: 494,
-    C5: 523, D5: 587, E5: 659, F5: 698, G5: 784, A5: 880, B5: 988, C6: 1047,
-    C3: 131, G3: 196, E3: 165, F3: 175, A3: 220,
-  }
-
-  const melody = [
-    "E5", "G5", "C6", "G5", "E5", "D5", "E5", "G5",
-    "A5", "G5", "E5", "D5", "C5", "D5", "E5", "G5",
-    "C6", "B5", "A5", "G5", "F5", "E5", "D5", "C5",
-    "G5", "E5", "C5", "D5", "E5", "G5", "A5", "B5",
-    "C6", "A5", "F5", "A5", "G5", "E5", "C5", "E5",
-    "G5", "A5", "B5", "C6", "G5", "E5", "D5", "C5",
-    "E5", "G5", "A5", "G5", "F5", "E5", "D5", "C5",
-    "G5", "B5", "D5", "G5", "C6", "G5", "E5", "C5",
-  ]
-
-  const bass = [
-    "C3", "", "G3", "", "C3", "", "E3", "",
-    "F3", "", "C3", "", "G3", "", "C3", "",
-    "C3", "", "E3", "", "G3", "", "C3", "",
-    "G3", "", "D3", "", "G3", "", "B3", "",
-    "C3", "", "G3", "", "A3", "", "E3", "",
-    "F3", "", "C3", "", "G3", "", "C3", "",
-    "C3", "", "E3", "", "G3", "", "C3", "",
-    "G3", "", "B3", "", "G3", "", "C3", "",
-  ]
-
-  const drums = [
-    1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0,
-    1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 0, 2, 0, 2, 0,
-    1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 1, 0, 2, 0, 0, 0,
-    1, 0, 0, 0, 2, 0, 0, 0, 1, 1, 2, 2, 1, 2, 1, 2,
-  ]
-
-  const sixteenth = secondsPerBeat / 4
-
-  for (let i = 0; i < numSamples; i++) {
-    const t = i / sampleRate
-    let sample = 0
-    const noteIndex = Math.floor(t / sixteenth)
-    const noteProgress = (t % sixteenth) / sixteenth
-
-    const melodyNote = melody[noteIndex % melody.length]
-    if (melodyNote && notes[melodyNote]) {
-      const freq = notes[melodyNote]
-      const phase = (freq * t) % 1
-      const pulse = phase < 0.35 ? 1 : -1
-      const melEnv = noteProgress < 0.04 ? noteProgress / 0.04 : Math.exp(-2.8 * (noteProgress - 0.04))
-      sample += pulse * 0.14 * melEnv
-    }
-
-    const bassNote = bass[noteIndex % bass.length]
-    if (bassNote && notes[bassNote]) {
-      const freq = notes[bassNote]
-      const phase = (freq * t) % 1
-      sample += (2 * phase - 1) * 0.09 * Math.exp(-2.2 * noteProgress)
-    }
-
-    const drumHit = drums[noteIndex % drums.length]
-    if (drumHit === 1 && noteProgress < 0.14) {
-      const kickFreq = 70 * Math.exp(-noteProgress * 28)
-      sample += Math.sin(2 * Math.PI * kickFreq * t) * 0.16 * Math.exp(-noteProgress * 18)
-    } else if (drumHit === 2 && noteProgress < 0.1) {
-      sample += (Math.random() - 0.5) * 0.11 * Math.exp(-noteProgress * 28)
-    }
-
-    buffer[i] = Math.max(-1, Math.min(1, sample * 0.62))
-  }
-
-  return bufferToWavUrl(buffer, sampleRate)
-}
-
 class GameAudioManager {
   private sounds: { [key: string]: Howl } = {}
   private musicVolume = 0.35
@@ -500,7 +415,7 @@ class GameAudioManager {
   private consecutiveCoins = 0
   private lastCoinTime = 0
   private currentMusicRate = 1.0
-  private introSoundId: number | null = null
+  private musicSoundId: number | null = null
 
   initialize() {
     if (this.isInitialized) return
@@ -516,14 +431,6 @@ class GameAudioManager {
     this.generatedUrls.thunder = generateThunderSound()
     this.generatedUrls.difficultyUp = generateDifficultyUpSound()
     this.generatedUrls.gameplay = generate8BitMusic()
-    this.generatedUrls.intro = generateStartScreenMusic()
-
-    this.sounds.intro = new Howl({
-      src: [this.generatedUrls.intro],
-      loop: true,
-      volume: 0,
-      format: ["wav"],
-    })
 
     this.sounds.gameplay = new Howl({
       src: [this.generatedUrls.gameplay],
@@ -620,33 +527,20 @@ class GameAudioManager {
     return false
   }
 
+  /** Start screen uses the same loop as gameplay */
   playIntroMusic() {
     this.initialize()
-    if (this.isMuted || !this.sounds.intro) return
-    if (this.sounds.gameplay?.playing()) {
-      this.sounds.gameplay.stop()
-    }
-    if (this.sounds.intro.playing()) {
-      this.sounds.intro.stop()
-      this.introSoundId = null
-    }
-    this.sounds.intro.volume(0)
-    this.introSoundId = this.sounds.intro.play()
-    if (this.introSoundId != null) {
-      this.sounds.intro.fade(0, this.musicVolume, 1200, this.introSoundId)
+    if (this.isMuted || !this.sounds.gameplay) return
+    if (this.sounds.gameplay.playing()) return
+    this.sounds.gameplay.volume(0)
+    this.musicSoundId = this.sounds.gameplay.play() ?? null
+    if (this.musicSoundId != null) {
+      this.sounds.gameplay.fade(0, this.musicVolume, 1200, this.musicSoundId)
     }
   }
 
   stopIntroMusic() {
-    if (!this.sounds.intro) return
-    if (this.sounds.intro.playing()) {
-      const id = this.introSoundId ?? undefined
-      this.sounds.intro.fade(this.musicVolume, 0, 600, id)
-      setTimeout(() => {
-        this.sounds.intro?.stop()
-        this.introSoundId = null
-      }, 650)
-    }
+    this.stopGameplayMusic()
   }
 
   /** @deprecated Use playIntroMusic — kept for compatibility */
@@ -660,10 +554,10 @@ class GameAudioManager {
 
   playGameplayMusic() {
     this.initialize()
-    this.stopIntroMusic()
-    if (!this.isMuted && this.sounds.gameplay && !this.sounds.gameplay.playing()) {
-      this.sounds.gameplay.play()
-    }
+    if (this.isMuted || !this.sounds.gameplay) return
+    if (this.sounds.gameplay.playing()) return
+    this.sounds.gameplay.volume(this.musicVolume)
+    this.musicSoundId = this.sounds.gameplay.play() ?? null
   }
 
   stopGameplayMusic() {
@@ -935,6 +829,13 @@ function getShootingParams(score: number, enemyId: 1 | 2, patternEnemy: 1 | 2) {
     }
   }
   return { bulletCount: 2, shotStyle: "normal" as EnemyShotStyle }
+}
+
+/** After 100 coins: +4% bullet speed per 25 coins (patterns unchanged) */
+function getPost100BulletSpeedMultiplier(score: number): number {
+  if (score < 100) return 1
+  const tiersAfter100 = Math.floor((score - 100) / 25)
+  return 1 + tiersAfter100 * 0.04
 }
 
 function buildProjectileVolley(
@@ -2443,7 +2344,7 @@ export default function PiNetworkAdventures() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
   const [gameStats, setGameStats] = useState<GameStats | null>(null)
   const [isNewHighScore, setIsNewHighScore] = useState(false)
-  const [countdown, setCountdown] = useState<number | null>(null) // null = no countdown, 4/3/2/1/0 = countdown stages (0 = "GO!")
+  const [countdown, setCountdown] = useState<number | null>(null) // null = off; 5→0 = pre-game countdown after payment
 
   // Pi Network authentication and payments
   const {
@@ -2501,10 +2402,11 @@ export default function PiNetworkAdventures() {
 
   useEffect(() => {
     audioManager.setMuted(!soundEnabled)
-    if (soundEnabled && gameState === "start") {
+    if (!soundEnabled) return
+    if (gameState === "start") {
       audioManager.playIntroMusic()
-    } else if (gameState !== "start") {
-      audioManager.stopIntroMusic()
+    } else if (gameState === "gameover") {
+      audioManager.stopGameplayMusic()
     }
   }, [soundEnabled, gameState, audioManager])
 
@@ -2759,8 +2661,8 @@ export default function PiNetworkAdventures() {
     audioManager.resetCoinStreak()
     audioManager.resetMusicIntensity()
     audioManager.playGameplayMusic()
-    // Start the countdown sequence
-    setCountdown(4)
+    // Start the countdown sequence (5 → 0)
+    setCountdown(5)
   }, [resetGame, audioManager])
 
   // Handle countdown timer
@@ -2773,10 +2675,9 @@ export default function PiNetworkAdventures() {
       }, 1000)
       return () => clearTimeout(timer)
     } else if (countdown === 0) {
-      // "GO!" shown, clear after 500ms
       const timer = setTimeout(() => {
         setCountdown(null)
-      }, 500)
+      }, 800)
       return () => clearTimeout(timer)
     }
   }, [countdown])
@@ -2971,7 +2872,8 @@ export default function PiNetworkAdventures() {
           const score = scoreRef.current
           const params = getDifficultyParams(score)
           const shootParams = getShootingParams(score, 1, alternateDoubleEnemyRef.current)
-          const baseSpeedY = 0.3 * params.speedMultiplier
+          const baseSpeedY =
+            0.3 * params.speedMultiplier * getPost100BulletSpeedMultiplier(score)
           const volley = buildProjectileVolley(
             1,
             shootParams.bulletCount,
@@ -3018,7 +2920,8 @@ export default function PiNetworkAdventures() {
             const score = scoreRef.current
             const params = getDifficultyParams(score)
             const shootParams = getShootingParams(score, 2, alternateDoubleEnemyRef.current)
-            const baseSpeedY = 0.32 * params.speedMultiplier
+            const baseSpeedY =
+              0.32 * params.speedMultiplier * getPost100BulletSpeedMultiplier(score)
             const volley = buildProjectileVolley(
               2,
               shootParams.bulletCount,
@@ -3510,21 +3413,13 @@ export default function PiNetworkAdventures() {
             audioManager={audioManager}
           />
           
-          {/* Countdown Overlay */}
           {countdown !== null && (
-            <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50">
-              <div
-                className="text-8xl font-bold text-yellow-400 animate-pulse"
-                style={{
-                  fontFamily: "serif",
-                  textShadow:
-                    "0 0 30px rgba(251, 191, 36, 1), 0 0 60px rgba(251, 191, 36, 0.8), 0 0 90px rgba(251, 191, 36, 0.6)",
-                  animation: "countdownPop 0.5s ease-out",
-                }}
-              >
-                {countdown > 0 ? countdown : "GO!"}
-              </div>
-            </div>
+            <PiAdventuresCountdown
+              value={countdown}
+              heroImage={
+                (characters.find((c) => c.id === selectedCharacter) || characters[0]).image
+              }
+            />
           )}
         </>
       )}
