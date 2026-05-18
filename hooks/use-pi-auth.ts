@@ -273,7 +273,7 @@ export function usePiAuth() {
       window.Pi!.createPayment(
         {
           amount: ENTRY_FEE_AMOUNT, // Entry fee in Pi
-          memo: `Pi Adventures - Collect ${WIN_THRESHOLD} coins to win ${PAYOUT_AMOUNT} Pi!`,
+          memo: "Pi Adventures Entry",
           metadata: { gameId: "pi-adventures", type: "entry_fee" },
         },
         {

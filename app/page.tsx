@@ -1,4 +1,4 @@
-"use client"
+﻿"use client"
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { Volume2, VolumeX, HelpCircle, X, LogIn, User, Loader2, Wallet, Trophy, Star } from "lucide-react"
@@ -404,64 +404,56 @@ function generateDifficultyUpSound(): string {
   return bufferToWavUrl(buffer, sampleRate)
 }
 
-/** Procedural fantasy intro loop — royalty-free (generated in-browser) */
+/** Cheerful child-friendly intro loop — royalty-free (procedural, major key) */
 function generateFantasyIntroMusic(): string {
   if (typeof window === "undefined") return ""
 
   const sampleRate = 44100
-  const bpm = 72
+  const bpm = 120
   const beatsPerMeasure = 4
-  const measuresInLoop = 16
+  const measuresInLoop = 8
   const secondsPerBeat = 60 / bpm
   const duration = secondsPerBeat * beatsPerMeasure * measuresInLoop
   const numSamples = Math.floor(sampleRate * duration)
   const buffer = new Float32Array(numSamples)
 
   const notes: { [key: string]: number } = {
-    F3: 175, G3: 196, A3: 220, B3: 247, C4: 262, D4: 294, E4: 330, G4: 392, A4: 440, C5: 523,
-    E5: 659, A5: 880,
+    C4: 262, D4: 294, E4: 330, F4: 349, G4: 392, A4: 440, B4: 494, C5: 523, D5: 587, E5: 659, G5: 784,
+    C3: 131, G3: 196, E3: 165,
   }
 
   const chordFreqs = [
-    ["A3", "E4", "A4", "C5"],
-    ["F3", "A3", "C4"],
-    ["C4", "G4", "E5"],
-    ["G3", "D4", "G4"],
+    ["C4", "E4", "G4", "C5"],
+    ["G3", "B4", "D4", "G4"],
+    ["A3", "C4", "E4", "A4"],
+    ["F3", "A3", "C4", "F4"],
   ]
 
+  const melody = ["C5", "E5", "G5", "C5", "G5", "E5", "D5", "C5"]
   const beatDuration = secondsPerBeat
-  let seed = 90210
-  const rnd = () => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff
-    return seed / 0x7fffffff
-  }
+  const eighth = beatDuration / 2
 
   for (let i = 0; i < numSamples; i++) {
     const t = i / sampleRate
     let sample = 0
     const measureIndex = Math.floor(t / (beatDuration * beatsPerMeasure)) % measuresInLoop
-    const beatInMeasure = Math.floor((t % (beatDuration * beatsPerMeasure)) / beatDuration)
     const chordSet = chordFreqs[measureIndex % 4]
 
     for (const noteName of chordSet) {
-      const freq = notes[noteName] || 220
-      const phase = 2 * Math.PI * freq * t
-      sample += Math.sin(phase) * 0.06
-      sample += Math.sin(phase * 2) * 0.02
+      const freq = notes[noteName] || 262
+      sample += Math.sin(2 * Math.PI * freq * t) * 0.045
+      sample += Math.sin(2 * Math.PI * freq * 2 * t) * 0.012
     }
 
-    const arpNotes = ["A4", "C5", "E5", "A5", "E5", "C5"]
-    const arpIndex = Math.floor(t / (secondsPerBeat / 2)) % arpNotes.length
-    const arpFreq = notes[arpNotes[arpIndex]] || 440
-    const arpEnv = Math.exp(-3 * ((t % (secondsPerBeat / 2)) / (secondsPerBeat / 2)))
-    sample += Math.sin(2 * Math.PI * arpFreq * t) * 0.04 * arpEnv
+    const melIdx = Math.floor(t / eighth) % melody.length
+    const melNote = notes[melody[melIdx]] || 523
+    const melEnv = Math.exp(-4 * ((t % eighth) / eighth))
+    sample += Math.sin(2 * Math.PI * melNote * t) * 0.055 * melEnv
 
-    if (beatInMeasure === 0 && t % beatDuration < 0.05) {
-      sample += (rnd() - 0.5) * 0.03 * Math.exp(-t * 8)
-    }
+    const sparkle = Math.sin(2 * Math.PI * 12 * t) * 0.008 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 2 * t))
+    sample += sparkle
 
-    const lfo = 0.85 + 0.15 * Math.sin(2 * Math.PI * 0.08 * t)
-    buffer[i] = Math.max(-1, Math.min(1, sample * lfo * 0.55))
+    buffer[i] = Math.max(-1, Math.min(1, sample * 0.5))
   }
 
   return bufferToWavUrl(buffer, sampleRate)
@@ -895,6 +887,66 @@ function getDifficultyParams(score: number) {
     enemyMoveMultiplier: Math.min(1.38, 1 + tier * 0.028),
     aimStrength: Math.min(0.5, 0.2 + tier * 0.015),
   }
+}
+
+/** Bullet count & speed by score — visuals unchanged, shooting only */
+function getShootingParams(score: number, enemyId: 1 | 2, doubleShotEnemy: 1 | 2) {
+  let bulletCount = 1
+  let speedMultiplier = 1
+
+  if (score < 25) {
+    bulletCount = 1
+    speedMultiplier = 1
+  } else if (score < 50) {
+    bulletCount = doubleShotEnemy === enemyId ? 2 : 1
+    speedMultiplier = 1
+  } else if (score < 75) {
+    bulletCount = doubleShotEnemy === enemyId ? 2 : 1
+    speedMultiplier = 1.12
+  } else {
+    bulletCount = 2
+    speedMultiplier = 1.22
+  }
+
+  return { bulletCount, speedMultiplier }
+}
+
+function buildProjectileVolley(
+  enemyId: 1 | 2,
+  bulletCount: number,
+  originX: number,
+  type: "green_orb" | "red_spike",
+  baseSpeedY: number,
+  params: ReturnType<typeof getDifficultyParams>,
+  playerX: number,
+  idSeed: number
+): Projectile[] {
+  const useDiagonal = Math.random() < params.diagonalChance
+  const projectiles: Projectile[] = []
+
+  for (let i = 0; i < bulletCount; i++) {
+    let spreadX = (Math.random() - 0.5) * (bulletCount === 2 ? 0.18 : 0.22)
+    if (useDiagonal) {
+      const playerDir = playerX > originX ? 1 : -1
+      spreadX = playerDir * (params.aimStrength + Math.random() * 0.1)
+    }
+    if (bulletCount === 2) {
+      spreadX += i === 0 ? -0.2 : 0.2
+    }
+
+    projectiles.push({
+      id: idSeed + i,
+      type,
+      enemyId,
+      x: originX,
+      y: 10,
+      speedX: spreadX,
+      speedY: baseSpeedY,
+      hasHit: false,
+    })
+  }
+
+  return projectiles
 }
 
 interface LeaderboardEntry {
@@ -2459,6 +2511,16 @@ export default function PiNetworkAdventures() {
 
   const piDarkCanShoot = useRef(true)
   const piBanditCanShoot = useRef(true)
+  const alternateDoubleEnemyRef = useRef<1 | 2>(1)
+  const enemyActiveShotsRef = useRef<{ 1: number; 2: number }>({ 1: 0, 2: 0 })
+
+  const releaseEnemyShot = useCallback((enemyId: 1 | 2) => {
+    enemyActiveShotsRef.current[enemyId] = Math.max(0, enemyActiveShotsRef.current[enemyId] - 1)
+    if (enemyActiveShotsRef.current[enemyId] === 0) {
+      if (enemyId === 1) piDarkCanShoot.current = true
+      else piBanditCanShoot.current = true
+    }
+  }, [])
 
   const audioManagerLoopRef = useRef(audioManager)
 
@@ -2500,6 +2562,8 @@ export default function PiNetworkAdventures() {
     gameWonRef.current = false
     piDarkCanShoot.current = true
     piBanditCanShoot.current = true
+    alternateDoubleEnemyRef.current = 1
+    enemyActiveShotsRef.current = { 1: 0, 2: 0 }
     collectedCoinsRef.current.clear()
     collectedHeartsRef.current.clear()
     collectedShieldsRef.current.clear()
@@ -2875,28 +2939,25 @@ export default function PiNetworkAdventures() {
 
           audioManager.playShoot()
 
-          const { speedMultiplier, diagonalChance, aimStrength } = getDifficultyParams(scoreRef.current)
-          const useDiagonal = Math.random() < diagonalChance
-          let spreadX = (Math.random() - 0.5) * 0.22
-
-          if (useDiagonal) {
-            const playerDir = lastPlayerXRef.current > piDarkXRef.current ? 1 : -1
-            spreadX = playerDir * (aimStrength + Math.random() * 0.12)
+          const score = scoreRef.current
+          const params = getDifficultyParams(score)
+          const shootParams = getShootingParams(score, 1, alternateDoubleEnemyRef.current)
+          const baseSpeedY = 0.3 * params.speedMultiplier * shootParams.speedMultiplier
+          const volley = buildProjectileVolley(
+            1,
+            shootParams.bulletCount,
+            piDarkXRef.current,
+            "green_orb",
+            baseSpeedY,
+            params,
+            lastPlayerXRef.current,
+            Date.now()
+          )
+          enemyActiveShotsRef.current[1] += volley.length
+          setProjectiles((prev) => [...prev, ...volley])
+          if (score >= 25 && score < 75) {
+            alternateDoubleEnemyRef.current = alternateDoubleEnemyRef.current === 1 ? 2 : 1
           }
-
-          setProjectiles((prev) => [
-            ...prev,
-            {
-              id: Date.now(),
-              type: "green_orb",
-              enemyId: 1,
-              x: piDarkXRef.current,
-              y: 10,
-              speedX: spreadX,
-              speedY: 0.3 * speedMultiplier,
-              hasHit: false,
-            },
-          ])
 
           setTimeout(() => setPiDark((prev) => ({ ...prev, isShooting: false })), 300)
         }
@@ -2925,28 +2986,29 @@ export default function PiNetworkAdventures() {
 
             audioManager.playShoot()
 
-            const { speedMultiplier, diagonalChance, aimStrength } = getDifficultyParams(scoreRef.current)
-            const useDiagonal = Math.random() < Math.min(0.38, diagonalChance * 1.15)
-            let spreadX = (Math.random() - 0.5) * 0.26
-
-            if (useDiagonal) {
-              const playerDir = lastPlayerXRef.current > piBanditXRef.current ? 1 : -1
-              spreadX = playerDir * (aimStrength + 0.05 + Math.random() * 0.14)
+            const score = scoreRef.current
+            const params = getDifficultyParams(score)
+            const banditParams = {
+              ...params,
+              diagonalChance: Math.min(0.38, params.diagonalChance * 1.15),
             }
-
-            setProjectiles((prev) => [
-              ...prev,
-              {
-                id: Date.now() + 100,
-                type: "red_spike",
-                enemyId: 2,
-                x: piBanditXRef.current,
-                y: 10,
-                speedX: spreadX,
-                speedY: 0.32 * speedMultiplier,
-                hasHit: false,
-              },
-            ])
+            const shootParams = getShootingParams(score, 2, alternateDoubleEnemyRef.current)
+            const baseSpeedY = 0.32 * params.speedMultiplier * shootParams.speedMultiplier
+            const volley = buildProjectileVolley(
+              2,
+              shootParams.bulletCount,
+              piBanditXRef.current,
+              "red_spike",
+              baseSpeedY,
+              banditParams,
+              lastPlayerXRef.current,
+              Date.now() + 100
+            )
+            enemyActiveShotsRef.current[2] += volley.length
+            setProjectiles((prev) => [...prev, ...volley])
+            if (score >= 25 && score < 75) {
+              alternateDoubleEnemyRef.current = alternateDoubleEnemyRef.current === 1 ? 2 : 1
+            }
 
             setTimeout(() => setPiBandit((prev) => ({ ...prev, isShooting: false })), 300)
           }
@@ -3121,16 +3183,14 @@ export default function PiNetworkAdventures() {
           }
 
           if (newY > 100) {
-            if (proj.enemyId === 1) piDarkCanShoot.current = true
-            if (proj.enemyId === 2) piBanditCanShoot.current = true
+            releaseEnemyShot(proj.enemyId as 1 | 2)
             continue
           }
 
           // Check if shield is active - if so, block projectile but don't damage player
           if (newY > 82 && newY < 98 && Math.abs(newX - playerXRef.current) < 10 && shieldActiveRef.current) {
             // Projectile blocked by shield - just remove it
-            if (proj.enemyId === 1) piDarkCanShoot.current = true
-            if (proj.enemyId === 2) piBanditCanShoot.current = true
+            releaseEnemyShot(proj.enemyId as 1 | 2)
             continue
           }
 
@@ -3158,8 +3218,7 @@ export default function PiNetworkAdventures() {
               return Math.max(0, newLives)
             })
 
-            if (proj.enemyId === 1) piDarkCanShoot.current = true
-            if (proj.enemyId === 2) piBanditCanShoot.current = true
+            releaseEnemyShot(proj.enemyId as 1 | 2)
             continue
           }
 
@@ -3171,7 +3230,7 @@ export default function PiNetworkAdventures() {
     }, 16)
 
     return () => clearInterval(gameLoop)
-  }, [gameState, handleGameOver])
+  }, [gameState, handleGameOver, releaseEnemyShot])
 
   return (
     <>
