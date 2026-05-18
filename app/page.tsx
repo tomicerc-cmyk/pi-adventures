@@ -405,6 +405,66 @@ function generateDifficultyUpSound(): string {
   return bufferToWavUrl(buffer, sampleRate)
 }
 
+/** Short arcade "ti" tick for 5–1 countdown */
+function generateCountdownTickSound(): string {
+  if (typeof window === "undefined") return ""
+
+  const sampleRate = 44100
+  const duration = 0.09
+  const numSamples = Math.floor(sampleRate * duration)
+  const buffer = new Float32Array(numSamples)
+  const freq = 1520
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate
+    const attack = Math.min(1, t / 0.004)
+    const decay = Math.exp(-22 * t)
+    let sample = Math.sin(2 * Math.PI * freq * t) * 0.55
+    sample += Math.sin(2 * Math.PI * freq * 2.2 * t) * 0.18
+    buffer[i] = sample * attack * decay * 0.85
+  }
+
+  return bufferToWavUrl(buffer, sampleRate)
+}
+
+/** Energetic arcade start cue for GO */
+function generateCountdownGoSound(): string {
+  if (typeof window === "undefined") return ""
+
+  const sampleRate = 44100
+  const duration = 0.55
+  const numSamples = Math.floor(sampleRate * duration)
+  const buffer = new Float32Array(numSamples)
+
+  const chord = [523, 659, 784, 1047]
+
+  for (let i = 0; i < numSamples; i++) {
+    const t = i / sampleRate
+    let sample = 0
+
+    const sweepFreq = 380 + t * 1400
+    const sweepEnv = Math.exp(-5 * t) * (t < 0.12 ? t / 0.012 : 1)
+    sample += Math.sin(2 * Math.PI * sweepFreq * t) * 0.22 * sweepEnv
+
+    if (t > 0.08) {
+      const localT = t - 0.08
+      const stabEnv = Math.exp(-7 * localT)
+      for (const f of chord) {
+        sample += Math.sin(2 * Math.PI * f * localT) * 0.14 * stabEnv
+      }
+    }
+
+    if (t < 0.04) {
+      sample += (Math.random() - 0.5) * 0.35 * (1 - t / 0.04)
+    }
+
+    const master = t < 0.006 ? t / 0.006 : 1
+    buffer[i] = Math.max(-1, Math.min(1, sample * master * 0.9))
+  }
+
+  return bufferToWavUrl(buffer, sampleRate)
+}
+
 class GameAudioManager {
   private sounds: { [key: string]: Howl } = {}
   private musicVolume = 0.35
@@ -430,6 +490,8 @@ class GameAudioManager {
     this.generatedUrls.shield = generateShieldSound()
     this.generatedUrls.thunder = generateThunderSound()
     this.generatedUrls.difficultyUp = generateDifficultyUpSound()
+    this.generatedUrls.countdownTick = generateCountdownTickSound()
+    this.generatedUrls.countdownGo = generateCountdownGoSound()
     this.generatedUrls.gameplay = generate8BitMusic()
 
     this.sounds.gameplay = new Howl({
@@ -498,6 +560,20 @@ class GameAudioManager {
     this.sounds.difficultyUp = new Howl({
       src: [this.generatedUrls.difficultyUp],
       volume: this.effectsVolume * 0.55,
+      format: ["wav"],
+      pool: 2,
+    })
+
+    this.sounds.countdownTick = new Howl({
+      src: [this.generatedUrls.countdownTick],
+      volume: this.effectsVolume * 0.75,
+      format: ["wav"],
+      pool: 6,
+    })
+
+    this.sounds.countdownGo = new Howl({
+      src: [this.generatedUrls.countdownGo],
+      volume: this.effectsVolume * 1.1,
       format: ["wav"],
       pool: 2,
     })
@@ -647,6 +723,25 @@ class GameAudioManager {
     if (!this.isMuted && this.sounds.difficultyUp && this.canPlay("difficultyUp")) {
       this.sounds.difficultyUp.play()
     }
+  }
+
+  /** Arcade "ti" — step 5..1, slightly higher pitch as countdown nears GO */
+  playCountdownTick(step: number) {
+    this.initialize()
+    if (this.isMuted || !this.sounds.countdownTick) return
+    const clamped = Math.max(1, Math.min(5, step))
+    const rate = 1 + (5 - clamped) * 0.045
+    this.sounds.countdownTick.rate(rate)
+    this.sounds.countdownTick.play()
+  }
+
+  /** Racing-style start sting when countdown hits GO */
+  playCountdownGo() {
+    this.initialize()
+    if (this.isMuted || !this.sounds.countdownGo) return
+    this.sounds.countdownGo.stop()
+    this.sounds.countdownGo.rate(1)
+    this.sounds.countdownGo.play()
   }
 
   // Update music playback rate based on score for intensity
@@ -2694,6 +2789,16 @@ export default function PiNetworkAdventures() {
     // Start the countdown sequence (5 → 0)
     setCountdown(5)
   }, [resetGame, audioManager])
+
+  // Countdown SFX — synced to each displayed number (5→1 tick, 0 = GO sting)
+  useEffect(() => {
+    if (countdown === null || !soundEnabled) return
+    if (countdown === 0) {
+      audioManager.playCountdownGo()
+    } else if (countdown >= 1 && countdown <= 5) {
+      audioManager.playCountdownTick(countdown)
+    }
+  }, [countdown, soundEnabled, audioManager])
 
   // Handle countdown timer
   useEffect(() => {
