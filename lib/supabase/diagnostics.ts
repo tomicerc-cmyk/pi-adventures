@@ -36,7 +36,7 @@ export async function checkLeaderboardTable(
       ok: false,
       message:
         'Supabase table "leaderboard" was not found.\n' +
-        "Expected columns: id (uuid), username (text, unique), score (int), created_at (timestamptz).",
+        "Expected columns: id, player_name, pi_username, username, score, created_at, best_time (optional).",
     }
   }
 

@@ -1,11 +1,38 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
-import { Volume2, VolumeX, HelpCircle, LogIn, User, Loader2, Trophy, Lock } from "lucide-react"
-import { ENTRY_FEE_LABEL, type PaymentStatus } from "@/hooks/use-pi-auth"
+import { useState, useEffect, useMemo, useCallback } from "react"
+import useEmblaCarousel from "embla-carousel-react"
+import { Volume2, VolumeX, HelpCircle, LogIn, User, Loader2, Trophy, Lock, X } from "lucide-react"
+import {
+  PiBobPremiumStatBadge,
+  PIBOB_COLLECTION_SHIELD_PREVIEW_SEC,
+} from "@/components/pi-bob-premium-stat-badge"
+import type { PaymentStatus } from "@/hooks/use-pi-auth"
 import { RulesOverlay } from "@/components/pi-adventures-rules-overlay"
-
-export type LoginCharacter = "pibob" | "pilily" | "pimimi"
+import { formatLeaderboardDisplayTime } from "@/lib/completion-time"
+import {
+  HeroCollectionCharacterCard,
+  MainHeroCharacterCard,
+  LOCKED_FOOTER_TEXT_CLASS,
+  type CollectionFrameTier,
+} from "@/components/hero-collection-character-card"
+import { PiLilyCollectionModal } from "@/components/pi-lily-collection"
+import {
+  PIBOB_SKIN_IMAGES,
+  type PiBobSkinId,
+} from "@/lib/pibob-skin"
+import {
+  PILILY_SKIN_IMAGES,
+  type PiLilySkinId,
+} from "@/lib/pilily-skin"
+export type LoginCharacter =
+  | "pibob"
+  | "pibobspace"
+  | "pibobelegant"
+  | "pilily"
+  | "pililysport"
+  | "pililygolden"
+  | "pimimi"
 
 export interface LoginLeaderboardEntry {
   id?: string
@@ -14,18 +41,27 @@ export interface LoginLeaderboardEntry {
   date: string
   pi_username?: string
   best_time?: number
+  completion_time?: string
 }
 
-const CHARACTERS: { id: LoginCharacter; name: string; image: string }[] = [
+const PIBOB_ELEGANT_IMAGE = "/start-screen-pibob-elegant.png"
+const PIBOB_SPACE_IMAGE = "/start-screen-pibob-space.png"
+
+const LOCK_LABEL_PIMIMI = "Collect 200 Coins to Unlock"
+const LOCK_LABEL_PIBOB_ELEGANT = "Collect 500 Coins to Unlock"
+const LOCK_LABEL_PIBOB_SPACE = "Collect 300 Coins to Unlock"
+
+/** Main hero row — PiBob skins live in PiBob Collection only. */
+const MAIN_HEROES: { id: LoginCharacter; name: string; image: string }[] = [
   {
     id: "pibob",
     name: "PiBob",
-    image: "https://hebbkx1anhila5yf.public.blob.vercel-storage.com/IMG_0420-Gupzu2QXRrbqrWRQYkYvRLgBaS3uws.png",
+    image: PIBOB_SKIN_IMAGES.classic,
   },
   {
     id: "pilily",
     name: "PiLily",
-    image: "https://hebbkx1anhila5yf.public.blob.vercel-storage.com/IMG_0421-uX2exehZZ679SteJCWOVtseaQLNaSB.png",
+    image: PILILY_SKIN_IMAGES.classic,
   },
   {
     id: "pimimi",
@@ -33,6 +69,22 @@ const CHARACTERS: { id: LoginCharacter; name: string; image: string }[] = [
     image: "https://hebbkx1anhila5yf.public.blob.vercel-storage.com/IMG_0424-pfHOz2cIwDvfqCW7rliylr3wzZ7B5p.png",
   },
 ]
+
+function isPiBobHeroSelected(selectedCharacter: LoginCharacter): boolean {
+  return (
+    selectedCharacter === "pibob" ||
+    selectedCharacter === "pibobspace" ||
+    selectedCharacter === "pibobelegant"
+  )
+}
+
+function isPiLilyHeroSelected(selectedCharacter: LoginCharacter): boolean {
+  return (
+    selectedCharacter === "pilily" ||
+    selectedCharacter === "pililysport" ||
+    selectedCharacter === "pililygolden"
+  )
+}
 
 const FLOATING_PIS = [
   { left: "4%", top: "10%", size: 24, delay: "0s", duration: "9s" },
@@ -168,28 +220,17 @@ function HeroLogo() {
       >
         PI ADVENTURES
       </h1>
-      <p className="mt-2 text-center text-[clamp(10px,2.8vw,11px)] text-white/90 max-w-[92%] leading-snug font-medium drop-shadow-md">
-        Collect Pi coins. Avoid enemies. Become the legend.
-      </p>
-    </header>
-  )
-}
-
-function ChallengeBanner() {
-  return (
-    <div className="w-full shrink-0 px-0.5">
-      <div
-        className="relative rounded-lg border border-amber-400/30 px-2 py-1 text-center overflow-hidden backdrop-blur-[2px]"
-        style={{
-          background: "linear-gradient(90deg, rgba(30,27,75,0.5) 0%, rgba(88,28,135,0.35) 50%, rgba(30,27,75,0.5) 100%)",
-        }}
-      >
-        <p className="text-[clamp(8px,2.2vw,9px)] font-bold leading-tight text-amber-100/95 tracking-wide">
-          <span className="text-amber-400/80">✦</span> CHALLENGE: BECOME THE ULTIMATE TOP SCORER!{" "}
-          <span className="text-amber-400/80">✦</span>
+      <div className="mt-2.5 w-full max-w-[95%] rounded-lg border border-amber-300/25 bg-slate-950/25 px-2.5 py-2 backdrop-blur-[2px]">
+        <p className="text-center text-[clamp(10.5px,3vw,12px)] text-amber-50/95 leading-snug font-semibold drop-shadow-md">
+          Collect <span className="text-amber-300 font-bold">300 Pi coins</span> to reach{" "}
+          <span className="text-violet-200 font-bold">Stage 2</span>.
+        </p>
+        <div className="my-1 h-px bg-gradient-to-r from-transparent via-amber-300/35 to-transparent" />
+        <p className="text-center text-[clamp(10.5px,3vw,12px)] text-amber-50/95 leading-snug font-semibold drop-shadow-md">
+          Collect <span className="text-amber-300 font-bold">500 Pi coins</span> to finish the game.
         </p>
       </div>
-    </div>
+    </header>
   )
 }
 
@@ -202,8 +243,6 @@ function LiveLeaderboard({
   currentUsername?: string
   isLoading?: boolean
 }) {
-  const medalIcons = ["🥇", "🥈", "🥉"]
-
   return (
     <div className="w-full shrink-0">
       <div
@@ -215,12 +254,16 @@ function LiveLeaderboard({
         <div className="flex items-center justify-between px-2.5 py-1 border-b border-purple-500/20">
           <div className="flex items-center gap-1">
             <Trophy className="w-3 h-3 text-yellow-400 shrink-0" />
-            <span className="text-[9px] font-bold uppercase tracking-wider text-amber-100/90">Live Leaderboard</span>
+            <span
+              className="text-[9px] font-black uppercase tracking-wider text-amber-100"
+              style={{ textShadow: "0 0 8px rgba(251,191,36,0.6), 0 0 16px rgba(245,158,11,0.35)" }}
+            >
+              🏆 TOP 5 PI LEADERBOARD
+            </span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-login-live-blink" />
             <span className="text-[8px] font-bold text-green-400 uppercase">Live</span>
-            <span className="text-[7px] text-white/40 ml-0.5 hidden min-[340px]:inline">· 5s</span>
           </div>
         </div>
 
@@ -233,28 +276,61 @@ function LiveLeaderboard({
             No scores yet — be the first legend!
           </p>
         ) : (
-          <div className="p-1 space-y-0.5 max-h-[72px] overflow-y-auto overscroll-contain">
-            {entries.slice(0, 4).map((entry, idx) => {
+          <div className="px-1.5 py-1 space-y-0.5">
+            {entries.slice(0, 5).map((entry, idx) => {
               const displayName = entry.pi_username || entry.name
               const isYou = currentUsername && entry.pi_username === currentUsername
+              const displayTime = formatLeaderboardDisplayTime(entry)
+              const isFirst = idx === 0
+              const rankLabel = `#${idx + 1}`
               return (
                 <div
                   key={entry.id ?? `${displayName}-${idx}`}
-                  className={`flex items-center justify-between px-2 py-1 rounded-md ${
-                    isYou ? "bg-yellow-500/15 border border-yellow-400/30" : "bg-slate-900/30"
+                  className={`flex items-center gap-1 min-h-[1.125rem] px-1.5 py-0.5 rounded ${
+                    isYou
+                      ? "bg-yellow-500/15 border border-yellow-400/30"
+                      : isFirst
+                        ? "bg-amber-500/10 border border-amber-400/25"
+                        : "bg-slate-900/30"
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                    <span className="text-[10px] w-4 shrink-0 text-center">
-                      {idx < 3 ? medalIcons[idx] : idx + 1}
-                    </span>
-                    <span className={`text-[10px] truncate ${isYou ? "text-yellow-300" : "text-white/85"}`}>
-                      {displayName}
-                    </span>
-                  </div>
-                  <span className={`text-[10px] font-bold tabular-nums shrink-0 ml-1 ${idx === 0 ? "text-yellow-400" : "text-white/90"}`}>
-                    {entry.score}
+                  <span
+                    className={`shrink-0 w-4 text-center text-[9px] leading-none ${
+                      isFirst ? "text-yellow-400" : "text-white/70"
+                    }`}
+                  >
+                    {rankLabel}
                   </span>
+                  <span className="text-white/35 text-[8px] leading-none shrink-0" aria-hidden>
+                    |
+                  </span>
+                  <span
+                    className={`min-w-0 flex-1 truncate text-[9px] leading-none ${
+                      isYou ? "text-yellow-300 font-semibold" : isFirst ? "text-amber-100 font-semibold" : "text-white/85"
+                    }`}
+                  >
+                    {displayName}
+                  </span>
+                  <span className="text-white/35 text-[8px] leading-none shrink-0" aria-hidden>
+                    |
+                  </span>
+                  <span
+                    className={`shrink-0 text-[9px] font-bold tabular-nums leading-none whitespace-nowrap ${
+                      isFirst ? "text-yellow-400" : "text-white/90"
+                    }`}
+                  >
+                    {entry.score} Coins
+                  </span>
+                  {displayTime ? (
+                    <>
+                      <span className="text-white/35 text-[8px] leading-none shrink-0" aria-hidden>
+                        |
+                      </span>
+                      <span className="shrink-0 text-[9px] font-mono tabular-nums leading-none text-cyan-400/90 whitespace-nowrap">
+                        {displayTime}
+                      </span>
+                    </>
+                  ) : null}
                 </div>
               )
             })}
@@ -333,91 +409,284 @@ function SectionDivider({ label }: { label: string }) {
   )
 }
 
-/** Original PiBob / PiLily / PiMimi artwork — layout & glow only */
-function CharacterCard({
-  character,
-  isSelected,
-  onClick,
-}: {
-  character: (typeof CHARACTERS)[0]
-  isSelected: boolean
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`relative flex flex-col items-center flex-1 min-w-0 max-w-[5.5rem] transition-all duration-300 ${
-        isSelected ? "scale-[1.04] z-10" : "scale-95 opacity-75"
-      }`}
-    >
-      {isSelected && (
-        <div
-          className="absolute -inset-1 rounded-xl border-2 border-amber-400/70 animate-pulse pointer-events-none"
-          style={{ boxShadow: "0 0 20px rgba(251,191,36,0.65), 0 0 32px rgba(245,158,11,0.35)" }}
-        />
-      )}
-      <div
-        className={`relative w-full aspect-square rounded-xl flex items-center justify-center p-1 ${
-          isSelected ? "bg-purple-900/40" : "bg-slate-900/35"
-        } backdrop-blur-[2px]`}
-      >
-        <img
-          src={character.image}
-          alt={character.name}
-          className={`w-full h-full object-contain drop-shadow-lg ${isSelected ? "animate-login-hero-bob" : ""}`}
-          draggable={false}
-        />
-      </div>
-      <span className={`mt-1 text-[10px] font-bold truncate w-full text-center ${isSelected ? "text-amber-300" : "text-white/55"}`}>
-        {character.name}
-      </span>
-    </button>
-  )
+type CollectionSkin = {
+  id: string
+  name: string
+  image: string
+  locked: boolean
+  lockedLabel?: string
+  shieldDurationSec: number
 }
 
-function GlowingPiCoin() {
+function PiBobCollectionCarousel({
+  classicImage,
+  selectedPiBobSkin,
+  isPibobSpaceUnlocked,
+  isPibobElegantUnlocked,
+  onPlaySound,
+  onSelectSkin,
+}: {
+  classicImage: string
+  selectedPiBobSkin: PiBobSkinId
+  isPibobSpaceUnlocked: boolean
+  isPibobElegantUnlocked: boolean
+  onPlaySound: () => void
+  onSelectSkin: (skin: PiBobSkinId) => void
+}) {
+  const skins = useMemo<CollectionSkin[]>(
+    () => [
+      {
+        id: "classic",
+        name: "PiBob Classic",
+        image: classicImage,
+        locked: false,
+        shieldDurationSec: PIBOB_COLLECTION_SHIELD_PREVIEW_SEC.classic,
+      },
+      {
+        id: "space",
+        name: "PiBob Space",
+        image: PIBOB_SPACE_IMAGE,
+        locked: !isPibobSpaceUnlocked,
+        lockedLabel: LOCK_LABEL_PIBOB_SPACE,
+        shieldDurationSec: PIBOB_COLLECTION_SHIELD_PREVIEW_SEC.space,
+      },
+      {
+        id: "elegant",
+        name: "PiBob Elegant",
+        image: PIBOB_ELEGANT_IMAGE,
+        locked: !isPibobElegantUnlocked,
+        lockedLabel: LOCK_LABEL_PIBOB_ELEGANT,
+        shieldDurationSec: PIBOB_COLLECTION_SHIELD_PREVIEW_SEC.elegant,
+      },
+    ],
+    [classicImage, isPibobSpaceUnlocked, isPibobElegantUnlocked]
+  )
+
+  const [emblaRef, emblaApi] = useEmblaCarousel({
+    loop: true,
+    align: "center",
+    containScroll: "keepSnaps",
+    dragFree: false,
+    duration: 35,
+  })
+  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [swipeHintActive, setSwipeHintActive] = useState(true)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSwipeHintActive(false), 1500)
+    return () => window.clearTimeout(timer)
+  }, [])
+
+  const updateCarouselSlides = useCallback(() => {
+    if (!emblaApi) return
+
+    const engine = emblaApi.internalEngine()
+    const scrollProgress = emblaApi.scrollProgress()
+    const slides = emblaApi.slideNodes()
+    const tweenFactor = 0.58
+
+    emblaApi.scrollSnapList().forEach((scrollSnap, snapIndex) => {
+      let diffToTarget = scrollSnap - scrollProgress
+      const slidesInSnap = engine.slideRegistry[snapIndex]
+
+      slidesInSnap.forEach((slideIndex) => {
+        const inner = slides[slideIndex]?.querySelector<HTMLElement>("[data-carousel-slide-inner]")
+        if (!inner) return
+        const tweenValue = Math.min(Math.max(1 - Math.abs(diffToTarget * tweenFactor), 0), 1)
+        const scale = 0.85 + tweenValue * 0.15
+        const opacity = 0.62 + tweenValue * 0.38
+        inner.style.transform = `scale(${scale})`
+        inner.style.opacity = `${opacity}`
+      })
+    })
+  }, [emblaApi])
+
+  const onSelect = useCallback(() => {
+    if (!emblaApi) return
+    setSelectedIndex(emblaApi.selectedScrollSnap())
+    updateCarouselSlides()
+  }, [emblaApi, updateCarouselSlides])
+
+  useEffect(() => {
+    if (!emblaApi) return
+    onSelect()
+    emblaApi.on("select", onSelect)
+    emblaApi.on("scroll", updateCarouselSlides)
+    emblaApi.on("reInit", updateCarouselSlides)
+    return () => {
+      emblaApi.off("select", onSelect)
+      emblaApi.off("scroll", updateCarouselSlides)
+      emblaApi.off("reInit", updateCarouselSlides)
+    }
+  }, [emblaApi, onSelect, updateCarouselSlides])
+
   return (
-    <div
-      className="relative flex-shrink-0 w-10 h-10 flex items-center justify-center rounded-full font-bold text-amber-950 text-lg animate-login-pi-glow"
-      style={{
-        fontFamily: "serif",
-        background: "linear-gradient(145deg, #fef08a, #fde047, #f59e0b)",
-        boxShadow: "0 0 16px rgba(251,191,36,0.85), 0 0 28px rgba(245,158,11,0.45)",
-      }}
-    >
-      π
+    <div className="relative flex-1 min-h-0 flex flex-col">
+      <div ref={emblaRef} className="overflow-hidden touch-pan-y flex-1 min-h-[27.5rem]">
+        <div className="flex items-center min-h-[27.5rem] py-5">
+          {skins.map((skin, index) => {
+            const isCenter = index === selectedIndex
+            const isClassic = skin.id === "classic"
+            const isSpace = skin.id === "space"
+            const skinId: PiBobSkinId = isClassic
+              ? "classic"
+              : isSpace
+                ? "space"
+                : "elegant"
+            const isSkinSelected = selectedPiBobSkin === skinId
+            return (
+              <div
+                key={skin.id}
+                className="flex-[0_0_67%] min-w-0 flex justify-center px-1 py-2"
+              >
+                <div
+                  data-carousel-slide-inner
+                  className="flex justify-center w-full origin-center will-change-[transform,opacity]"
+                  style={{ transform: "scale(0.85)", opacity: 0.62 }}
+                >
+                  <div
+                    className={
+                      isCenter && swipeHintActive ? "animate-pibob-collection-swipe-hint w-full flex justify-center" : "w-full flex justify-center"
+                    }
+                  >
+                  <HeroCollectionCharacterCard
+                    character={
+                      isClassic ? { id: "pibob", name: skin.name, image: skin.image } : { name: skin.name, image: skin.image }
+                    }
+                    isSelected={isSkinSelected}
+                    isLocked={skin.locked}
+                    collectionLocked={skin.locked}
+                    lockedLabel={skin.lockedLabel}
+                    defaultLockedLabel={LOCK_LABEL_PIMIMI}
+                    carousel
+                    isCarouselCenter={isCenter}
+                    collectionTier={skinId as CollectionFrameTier}
+                    premiumStatBadge={
+                      <PiBobPremiumStatBadge
+                        durationSec={skin.shieldDurationSec}
+                        gradientIdPrefix={`pibob-${skin.id}-badge`}
+                      />
+                    }
+                    onClick={() => {
+                      if (!isCenter) {
+                        emblaApi?.scrollTo(index)
+                        return
+                      }
+                      if (skin.locked) return
+                      onPlaySound()
+                      onSelectSkin(skinId)
+                    }}
+                  />
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      <div className="flex justify-center gap-1.5 pt-2 pb-1 shrink-0">
+        {skins.map((skin, index) => (
+          <button
+            key={`dot-${skin.id}`}
+            type="button"
+            aria-label={`Show ${skin.name}`}
+            onClick={() => {
+              onPlaySound()
+              emblaApi?.scrollTo(index)
+            }}
+            className={`h-1.5 rounded-full transition-all duration-300 ${
+              index === selectedIndex ? "w-5 bg-amber-300" : "w-1.5 bg-white/35"
+            }`}
+          />
+        ))}
+      </div>
     </div>
   )
 }
 
-function ArcadeEntryRow({ isProcessing }: { isProcessing: boolean }) {
+/** PiBob skin picker — visual only, no unlock logic */
+function PiBobCollectionModal({
+  classicImage,
+  selectedPiBobSkin,
+  isPibobSpaceUnlocked,
+  isPibobElegantUnlocked,
+  onClose,
+  onPlaySound,
+  onSelectSkin,
+}: {
+  classicImage: string
+  selectedPiBobSkin: PiBobSkinId
+  isPibobSpaceUnlocked: boolean
+  isPibobElegantUnlocked: boolean
+  onClose: () => void
+  onPlaySound: () => void
+  onSelectSkin: (skin: PiBobSkinId) => void
+}) {
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+
   return (
     <div
-      className={`relative flex items-center gap-2.5 px-3 py-2 rounded-xl border-2 w-full shrink-0 overflow-hidden backdrop-blur-sm ${
-        isProcessing ? "border-slate-500/35 opacity-75" : "border-amber-400/50"
-      }`}
-      style={{
-        background: "linear-gradient(135deg, rgba(30,27,75,0.55) 0%, rgba(69,26,3,0.3) 100%)",
-        boxShadow: isProcessing ? undefined : "0 0 20px rgba(251,191,36,0.2)",
-      }}
+      className="absolute inset-0 z-50 flex items-center justify-center p-4 animate-rules-fade-in"
+      style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}
     >
-      {!isProcessing && (
-        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-amber-200/8 to-transparent animate-login-shimmer pointer-events-none" />
-      )}
-      <GlowingPiCoin />
-      <div className="relative flex flex-col min-w-0">
-        <span className="text-[8px] font-bold uppercase tracking-widest text-amber-200/65 leading-none">Entry Fee</span>
-        <span
-          className="text-[clamp(13px,3.5vw,15px)] font-black leading-tight text-transparent bg-clip-text"
-          style={{
-            backgroundImage: "linear-gradient(90deg, #fef08a, #fde047, #fbbf24)",
-            WebkitBackgroundClip: "text",
-            WebkitTextFillColor: "transparent",
+      <button
+        type="button"
+        className="absolute inset-0 bg-slate-950/20 backdrop-blur-[2px]"
+        aria-label="Close PiBob Collection"
+        onClick={() => {
+          onPlaySound()
+          onClose()
+        }}
+      />
+      <div
+        className="relative w-full max-w-[min(100%,26rem)] max-h-[min(94dvh,42rem)] flex flex-col rounded-2xl border border-white/25 overflow-hidden animate-rules-modal-in backdrop-blur-xl"
+        style={{
+          background:
+            "linear-gradient(180deg, rgba(30,27,75,0.52) 0%, rgba(15,23,42,0.58) 100%)",
+          boxShadow:
+            "0 0 40px rgba(168,85,247,0.28), 0 0 24px rgba(251,191,36,0.08), inset 0 1px 0 rgba(255,255,255,0.12)",
+        }}
+        role="dialog"
+        aria-labelledby="pibob-collection-title"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="relative flex items-center justify-between px-5 pt-3.5 pb-2.5 border-b border-white/15 shrink-0">
+          <h2
+            id="pibob-collection-title"
+            className="text-xl font-black text-transparent bg-clip-text bg-gradient-to-r from-yellow-300 via-amber-200 to-pink-300 drop-shadow-sm"
+          >
+            PiBob Collection
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              onPlaySound()
+              onClose()
+            }}
+            className="w-9 h-9 rounded-full bg-purple-950/50 border border-white/25 backdrop-blur-md flex items-center justify-center text-white active:scale-95"
+            aria-label="Close"
+          >
+            <X className="w-[1.05rem] h-[1.05rem]" />
+          </button>
+        </div>
+
+        <PiBobCollectionCarousel
+          classicImage={classicImage}
+          selectedPiBobSkin={selectedPiBobSkin}
+          isPibobSpaceUnlocked={isPibobSpaceUnlocked}
+          isPibobElegantUnlocked={isPibobElegantUnlocked}
+          onPlaySound={onPlaySound}
+          onSelectSkin={(skin) => {
+            onSelectSkin(skin)
+            onClose()
           }}
-        >
-          {ENTRY_FEE_LABEL}
-        </span>
+        />
       </div>
     </div>
   )
@@ -425,7 +694,11 @@ function ArcadeEntryRow({ isProcessing }: { isProcessing: boolean }) {
 
 export interface PiAdventuresStartScreenProps {
   selectedCharacter: LoginCharacter
+  selectedPiBobSkin: PiBobSkinId
+  selectedPiLilySkin: PiLilySkinId
   onSelectCharacter: (char: LoginCharacter) => void
+  onSelectPiBobSkin: (skin: PiBobSkinId) => void
+  onSelectPiLilySkin: (skin: PiLilySkinId) => void
   soundEnabled: boolean
   onToggleSound: () => void
   playerName: string
@@ -441,11 +714,20 @@ export interface PiAdventuresStartScreenProps {
   paymentError: string | null
   leaderboard: LoginLeaderboardEntry[]
   leaderboardLoading?: boolean
+  isPimimiUnlocked?: boolean
+  isPibobSpaceUnlocked?: boolean
+  isPibobElegantUnlocked?: boolean
+  isPililySportUnlocked?: boolean
+  isPililyGoldenUnlocked?: boolean
 }
 
 export function PiAdventuresStartScreen({
   selectedCharacter,
+  selectedPiBobSkin,
+  selectedPiLilySkin,
   onSelectCharacter,
+  onSelectPiBobSkin,
+  onSelectPiLilySkin,
   soundEnabled,
   onToggleSound,
   playerName,
@@ -461,8 +743,38 @@ export function PiAdventuresStartScreen({
   paymentError,
   leaderboard,
   leaderboardLoading = false,
+  isPimimiUnlocked = false,
+  isPibobSpaceUnlocked = false,
+  isPibobElegantUnlocked = false,
+  isPililySportUnlocked = false,
+  isPililyGoldenUnlocked = false,
 }: PiAdventuresStartScreenProps) {
   const [showRules, setShowRules] = useState(false)
+  const [showPiBobCollection, setShowPiBobCollection] = useState(false)
+  const [showPiLilyCollection, setShowPiLilyCollection] = useState(false)
+  const pibobClassicImage = PIBOB_SKIN_IMAGES.classic
+  const pililyClassicImage = PILILY_SKIN_IMAGES.classic
+  const pibobMainCard = useMemo(
+    () => ({
+      id: "pibob" as const,
+      name: "PiBob",
+      image: PIBOB_SKIN_IMAGES[selectedPiBobSkin],
+    }),
+    [selectedPiBobSkin]
+  )
+  const pililyMainCard = useMemo(
+    () => ({
+      id:
+        selectedPiLilySkin === "sport"
+          ? ("pililysport" as const)
+          : selectedPiLilySkin === "golden"
+            ? ("pililygolden" as const)
+            : ("pilily" as const),
+      name: "PiLily",
+      image: PILILY_SKIN_IMAGES[selectedPiLilySkin],
+    }),
+    [selectedPiLilySkin]
+  )
   const isProcessingPayment = paymentStatus === "processing" || paymentStatus === "approved"
   const isPlayDisabled = isProcessingPayment
 
@@ -515,14 +827,13 @@ export function PiAdventuresStartScreen({
 
       {/* Mobile-first column: fits viewport, scrolls only on very short screens */}
       <div
-        className="relative z-10 flex-1 min-h-0 flex flex-col w-full max-w-[min(100%,20rem)] mx-auto px-3 gap-1.5 overflow-y-auto overscroll-contain"
+        className="relative z-10 flex-1 min-h-0 flex flex-col w-full max-w-[min(100%,22rem)] mx-auto px-3 gap-1.5 overflow-y-auto overscroll-contain"
         style={{
           paddingTop: "max(calc(env(safe-area-inset-top) + 4px), 8px)",
           paddingBottom: "max(env(safe-area-inset-bottom), 10px)",
         }}
       >
         <HeroLogo />
-        <ChallengeBanner />
         <LiveLeaderboard
           entries={leaderboard}
           currentUsername={piUser?.username}
@@ -539,24 +850,49 @@ export function PiAdventuresStartScreen({
 
         <div className="shrink-0 w-full">
           <SectionDivider label="Choose Your Hero" />
-          <div className="flex items-stretch justify-center gap-1.5 px-0.5">
-            {CHARACTERS.map((char) => (
-              <CharacterCard
-                key={char.id}
-                character={char}
-                isSelected={selectedCharacter === char.id}
-                onClick={() => {
-                  onPlaySound()
-                  onSelectCharacter(char.id)
-                }}
-              />
-            ))}
+          <div className="flex items-stretch justify-center gap-1 px-0">
+            {MAIN_HEROES.map((char) => {
+              const isLocked = char.id === "pimimi" && !isPimimiUnlocked
+              const isPiBob = char.id === "pibob"
+              const isPiLily = char.id === "pilily"
+              const displayCharacter = isPiBob ? pibobMainCard : isPiLily ? pililyMainCard : char
+              const isSelected = isPiBob
+                ? isPiBobHeroSelected(selectedCharacter)
+                : isPiLily
+                  ? isPiLilyHeroSelected(selectedCharacter)
+                  : selectedCharacter === char.id
+              return (
+                <MainHeroCharacterCard
+                  key={char.id}
+                  character={displayCharacter}
+                  isSelected={isSelected}
+                  isLocked={isLocked}
+                  collectionLocked={isLocked}
+                  lockedLabel={char.id === "pimimi" ? LOCK_LABEL_PIMIMI : undefined}
+                  defaultLockedLabel={LOCK_LABEL_PIMIMI}
+                  onClick={() => {
+                    if (isLocked) return
+                    onPlaySound()
+                    if (isPiBob) {
+                      onSelectPiBobSkin(selectedPiBobSkin)
+                      setShowPiBobCollection(true)
+                      return
+                    }
+                    if (isPiLily) {
+                      onSelectPiLilySkin(selectedPiLilySkin)
+                      setShowPiLilyCollection(true)
+                      return
+                    }
+                    onSelectCharacter(char.id)
+                  }}
+                />
+              )
+            })}
           </div>
         </div>
 
         {/* Bottom CTA — pinned feel, simplified */}
         <div className="shrink-0 w-full mt-auto pt-1 flex flex-col gap-2">
-          <ArcadeEntryRow isProcessing={isProcessingPayment} />
           <button
             type="button"
             onClick={handlePlay}
@@ -579,7 +915,7 @@ export function PiAdventuresStartScreen({
             )}
             <span className="relative flex items-center justify-center gap-2">
               {isProcessingPayment && <Loader2 className="w-4 h-4 animate-spin" />}
-              {isProcessingPayment ? "PROCESSING…" : "PLAY NOW WITH PI"}
+              {isProcessingPayment ? "PROCESSING…" : "PLAY NOW · 0.10 PI"}
             </span>
           </button>
           {paymentError && <p className="text-red-400 text-[10px] text-center">{paymentError}</p>}
@@ -596,6 +932,30 @@ export function PiAdventuresStartScreen({
             onPlaySound()
             setShowRules(false)
           }}
+        />
+      )}
+
+      {showPiBobCollection && (
+        <PiBobCollectionModal
+          classicImage={pibobClassicImage}
+          selectedPiBobSkin={selectedPiBobSkin}
+          isPibobSpaceUnlocked={isPibobSpaceUnlocked}
+          isPibobElegantUnlocked={isPibobElegantUnlocked}
+          onPlaySound={onPlaySound}
+          onClose={() => setShowPiBobCollection(false)}
+          onSelectSkin={onSelectPiBobSkin}
+        />
+      )}
+
+      {showPiLilyCollection && (
+        <PiLilyCollectionModal
+          classicImage={pililyClassicImage}
+          selectedPiLilySkin={selectedPiLilySkin}
+          isPililySportUnlocked={isPililySportUnlocked}
+          isPililyGoldenUnlocked={isPililyGoldenUnlocked}
+          onPlaySound={onPlaySound}
+          onClose={() => setShowPiLilyCollection(false)}
+          onSelectSkin={onSelectPiLilySkin}
         />
       )}
     </div>

@@ -339,6 +339,20 @@
   animation: login-hero-bob 2.5s ease-in-out infinite;
 }
 
+@keyframes pibob-elegant-card-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(0.55deg);
+  }
+}
+
+.animate-pibob-elegant-card-float {
+  animation: pibob-elegant-card-float 3.2s ease-in-out infinite;
+}
+
 .animate-login-shimmer {
   animation: login-shimmer 2.5s ease-in-out infinite;
 }
@@ -594,4 +608,24 @@
 
 .animate-difficulty-glow {
   animation: difficulty-glow 0.85s ease-out forwards;
+}
+
+@keyframes pibob-collection-swipe-hint {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  28% {
+    transform: translateX(-14px);
+  }
+  58% {
+    transform: translateX(12px);
+  }
+  82% {
+    transform: translateX(0);
+  }
+}
+
+.animate-pibob-collection-swipe-hint {
+  animation: pibob-collection-swipe-hint 1.05s cubic-bezier(0.33, 1, 0.68, 1) 0.4s 1 both;
 }

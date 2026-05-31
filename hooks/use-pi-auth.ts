@@ -3,8 +3,8 @@
 import { useState, useCallback, useEffect, useRef } from "react"
 
 // Entry fee and payout amounts in Pi
-export const ENTRY_FEE_AMOUNT = 0.25
-export const ENTRY_FEE_LABEL = "0.25 TEST PI"
+export const ENTRY_FEE_AMOUNT = 0.1
+export const ENTRY_FEE_LABEL = "0.10 PI"
 export const PAYOUT_AMOUNT = 1
 export const WIN_THRESHOLD = 100 // Coins needed to win
 
